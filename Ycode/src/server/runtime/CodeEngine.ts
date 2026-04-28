@@ -1,0 +1,1180 @@
+import { sessionService, type MessageEntry } from '../services/sessionService.js'
+import type { AttachmentRef, ServerMessage, TokenUsage } from '../ws/events.js'
+import type {
+  ChatContentBlock,
+  ChatModelMessage,
+  ChatModelRequest,
+  ConversationEngine,
+  ModelStreamEvent,
+  RuntimeProviderSnapshot,
+  SendMessageInput,
+} from './types.js'
+import { ProviderAdapter } from './ProviderAdapter.js'
+import {
+  permissionService,
+  type PermissionService,
+} from './PermissionService.js'
+import {
+  toolRuntime,
+  type ToolDefinition,
+  type ToolExecutionEvent,
+  type ToolExecutionMetadata,
+  type ToolRuntime,
+} from './ToolRuntime.js'
+import {
+  resolveComputerUseRouting,
+  type ComputerUseRouting,
+} from './computerUseRouting.js'
+import {
+  resolveComputerUseDirectIntent,
+  toolResultReportsCompleted,
+  type ComputerUseDirectIntentPlan,
+} from './computerUseDirectIntent.js'
+import { expandDesktopSlashCommandForRuntime } from './DesktopSlashCommands.js'
+import {
+  projectContextService,
+  type ProjectContextService,
+} from '../services/projectContextService.js'
+import {
+  hookRuntime,
+  type HookRuntime,
+} from './HookRuntime.js'
+import { buildDesktopIdentityPrompt } from './identityPrompt.js'
+
+const DEFAULT_MAX_TOKENS = 8192
+const DEFAULT_MAX_TOOL_LOOPS = 8
+const COMPUTER_USE_MAX_TOOL_LOOPS = 24
+
+type CodeEngineOptions = {
+  providerAdapter?: ProviderAdapter
+  sessionStore?: typeof sessionService
+  permissionService?: PermissionService
+  toolRuntime?: ToolRuntime
+  projectContextService?: ProjectContextService
+  hookRuntime?: HookRuntime
+}
+
+type ToolCall = {
+  id: string
+  name: string
+  input: Record<string, unknown>
+}
+
+type ToolExecutionResultContent = string | ChatContentBlock[]
+
+type ActiveToolBlock = {
+  id: string
+  name: string
+  inputJson: string
+  initialInput: Record<string, unknown>
+}
+
+type SyntheticToolCallResult = {
+  parentUuid: string | null
+  toolCall: ToolCall
+  content: ToolExecutionResultContent
+  isError: boolean
+}
+
+type DirectIntentRunResult = {
+  parentUuid: string | null
+  shouldContinue: boolean
+  modelMessages: ChatModelMessage[]
+}
+
+export class CodeEngine implements ConversationEngine {
+  private providerAdapter: ProviderAdapter
+  private sessionStore: typeof sessionService
+  private permissions: PermissionService
+  private tools: ToolRuntime
+  private projectContexts: ProjectContextService
+  private hooks: HookRuntime
+  private sessionStartContexts = new Map<string, string>()
+  private sessionStartPending = new Map<string, Promise<{ additionalContext?: string; blocked?: string }>>()
+
+  constructor(options?: CodeEngineOptions) {
+    this.providerAdapter = options?.providerAdapter ?? new ProviderAdapter()
+    this.sessionStore = options?.sessionStore ?? sessionService
+    this.permissions = options?.permissionService ?? permissionService
+    this.tools = options?.toolRuntime ?? toolRuntime
+    this.projectContexts = options?.projectContextService ?? projectContextService
+    this.hooks = options?.hookRuntime ?? hookRuntime
+  }
+
+  async *sendMessage(input: SendMessageInput): AsyncIterable<ServerMessage> {
+    try {
+      const launchInfo = await this.sessionStore.getSessionLaunchInfo(input.sessionId)
+      const workDir = launchInfo?.workDir
+      if (!workDir) {
+        yield {
+          type: 'error',
+          code: 'PROJECT_REQUIRED',
+          message: 'Code mode requires a valid project folder.',
+        }
+        yield { type: 'status', state: 'idle' }
+        return
+      }
+
+      const sessionStartHook = await this.ensureSessionStarted({
+        sessionId: input.sessionId,
+        workDir,
+        signal: input.signal,
+      })
+      if (sessionStartHook.blocked) {
+        yield* this.blockHook({
+          eventName: 'SessionStart',
+          reason: sessionStartHook.blocked,
+        })
+        return
+      }
+
+      const promptHook = await this.hooks.runUserPromptSubmit({
+        sessionId: input.sessionId,
+        workDir,
+        prompt: input.content,
+        attachments: input.attachments,
+        signal: input.signal,
+      }).catch((err) => ({
+        blocked: `UserPromptSubmit hook failed: ${err instanceof Error ? err.message : String(err)}`,
+      }))
+      if (promptHook.blocked) {
+        yield* this.blockHook({
+          eventName: 'UserPromptSubmit',
+          reason: promptHook.blocked,
+        })
+        return
+      }
+
+      const snapshot = await this.providerAdapter.resolveSnapshot(input.settings?.model)
+      const history = await this.loadHistory(input.sessionId)
+      const rawUserMessage = buildUserMessage(input.content, input.attachments)
+      const userUuid = await this.sessionStore.appendUserMessage(
+        input.sessionId,
+        rawUserMessage.content as string | Array<Record<string, unknown>>,
+      )
+      const expandedContent = await expandDesktopSlashCommandForRuntime(
+        input.content,
+        'code',
+        workDir,
+      )
+      const promptForModel = appendUserPromptHookContext(
+        expandedContent,
+        promptHook.additionalContext,
+      )
+      const modelUserMessage = promptForModel === input.content
+        ? rawUserMessage
+        : buildUserMessage(promptForModel, input.attachments)
+
+      const messages: ChatModelMessage[] = [...history, modelUserMessage]
+      const usage: TokenUsage = { input_tokens: 0, output_tokens: 0 }
+      await this.prepareTools(workDir)
+      const toolDefinitions = this.tools.getDefinitions()
+      const computerUseRouting = resolveComputerUseRouting(expandedContent, toolDefinitions)
+      const maxToolLoops = computerUseRouting ? COMPUTER_USE_MAX_TOOL_LOOPS : DEFAULT_MAX_TOOL_LOOPS
+      let parentUuid = userUuid
+      let loopStart = 0
+
+      const directIntent = resolveComputerUseDirectIntent(expandedContent, toolDefinitions)
+      if (directIntent) {
+        const directResult = yield* this.runComputerUseDirectIntent({
+          input,
+          snapshot,
+          workDir,
+          parentUuid,
+          directIntent,
+        })
+        parentUuid = directResult.parentUuid
+        if (!directResult.shouldContinue) {
+          yield* this.completeMessage({
+            input,
+            workDir,
+            usage,
+            reason: 'direct_intent_completed',
+          })
+          return
+        }
+        messages.push(...directResult.modelMessages)
+        loopStart = 2
+      }
+
+      for (let loop = loopStart; loop < maxToolLoops; loop++) {
+        const assistantTurn = yield* this.runAssistantTurn({
+          input,
+          snapshot,
+          messages,
+          usage,
+          toolDefinitions,
+          workDir,
+          sessionStartContext: sessionStartHook.additionalContext,
+          computerUseRouting,
+          loop,
+        })
+
+        if (assistantTurn.failed) return
+
+        if (assistantTurn.blocks.length > 0) {
+          parentUuid = await this.sessionStore.appendAssistantMessage(
+            input.sessionId,
+            assistantTurn.blocks as Array<Record<string, unknown>>,
+            { model: snapshot.model, parentUuid },
+          )
+          messages.push({ role: 'assistant', content: assistantTurn.blocks })
+        }
+
+        if (assistantTurn.toolCalls.length === 0) {
+          yield* this.completeMessage({
+            input,
+            workDir,
+            usage,
+            reason: 'assistant_turn_completed',
+          })
+          return
+        }
+
+        const modelToolResults: ChatContentBlock[] = []
+        const persistedToolResults: Array<Record<string, unknown>> = []
+        for (const toolCall of assistantTurn.toolCalls) {
+          const result = yield* this.executeToolCall({
+            input,
+            toolCall,
+            workDir,
+          })
+          modelToolResults.push({
+            type: 'tool_result',
+            tool_use_id: toolCall.id,
+            content: result.content,
+            is_error: result.isError,
+          })
+          persistedToolResults.push({
+            type: 'tool_result',
+            tool_use_id: toolCall.id,
+            content: result.content,
+            is_error: result.isError,
+            ...(result.metadata ? { metadata: result.metadata } : {}),
+          })
+        }
+
+        await this.sessionStore.appendUserMessage(
+          input.sessionId,
+          persistedToolResults,
+        )
+        messages.push({ role: 'user', content: modelToolResults })
+      }
+
+      yield {
+        type: 'error',
+        code: 'TOOL_LOOP_LIMIT',
+        message: computerUseRouting
+          ? 'Computer Use paused after many desktop actions. Send “继续” to keep going from the current app state.'
+          : 'The code agent paused after too many tool steps. Send “继续” to keep going.',
+      }
+      yield* this.completeMessage({
+        input,
+        workDir,
+        usage,
+        reason: 'tool_loop_limit',
+      })
+    } finally {
+      await Promise.resolve(
+        (this.tools as Partial<Pick<ToolRuntime, 'cleanupSessionTurn'>>)
+          .cleanupSessionTurn?.(input.sessionId),
+      ).catch(() => undefined)
+    }
+  }
+
+  async stop(sessionId: string): Promise<void> {
+    this.sessionStartContexts.delete(sessionId)
+    this.sessionStartPending.delete(sessionId)
+    this.permissions.cancelSession(sessionId)
+    ;(this.tools as Partial<Pick<ToolRuntime, 'cancelSession'>>)
+      .cancelSession?.(sessionId)
+  }
+
+  private async *blockHook(args: {
+    eventName: string
+    reason: string
+  }): AsyncIterable<ServerMessage> {
+    yield {
+      type: 'error',
+      code: 'HOOK_BLOCKED',
+      message: `${args.eventName} hook blocked the request: ${args.reason}`,
+    }
+    yield {
+      type: 'message_complete',
+      usage: { input_tokens: 0, output_tokens: 0 },
+    }
+  }
+
+  private async ensureSessionStarted(args: {
+    sessionId: string
+    workDir: string
+    signal: AbortSignal
+  }): Promise<{ additionalContext?: string; blocked?: string }> {
+    const cached = this.sessionStartContexts.get(args.sessionId)
+    if (cached !== undefined) return cached ? { additionalContext: cached } : {}
+
+    const runner = (this.hooks as Partial<HookRuntime>).runSessionStart
+    if (typeof runner !== 'function') {
+      this.sessionStartContexts.set(args.sessionId, '')
+      return {}
+    }
+
+    const pending = this.sessionStartPending.get(args.sessionId)
+    if (pending) return pending
+
+    const run = runner.call(this.hooks, {
+      sessionId: args.sessionId,
+      workDir: args.workDir,
+      source: 'desktop',
+      mode: 'code',
+      signal: args.signal,
+    }).then((result) => {
+      if (!result.blocked) {
+        this.sessionStartContexts.set(args.sessionId, result.additionalContext ?? '')
+      }
+      return result
+    }).catch((err) => ({
+      blocked: `SessionStart hook failed: ${err instanceof Error ? err.message : String(err)}`,
+    })).finally(() => {
+      this.sessionStartPending.delete(args.sessionId)
+    })
+    this.sessionStartPending.set(args.sessionId, run)
+    return run
+  }
+
+  private async *completeMessage(args: {
+    input: SendMessageInput
+    workDir: string
+    usage: TokenUsage
+    reason: string
+  }): AsyncIterable<ServerMessage> {
+    const hookResult = await this.hooks.runStop({
+      sessionId: args.input.sessionId,
+      workDir: args.workDir,
+      reason: args.reason,
+      signal: args.input.signal,
+    }).catch(() => null)
+    const message = hookFeedbackMessage(hookResult)
+    if (message) {
+      yield {
+        type: 'system_notification',
+        subtype: 'hook_feedback',
+        message,
+        data: {
+          hook_event_name: 'Stop',
+          reason: args.reason,
+          blocked: hookResult?.blocked,
+          additionalContext: hookResult?.additionalContext,
+        },
+      }
+    }
+    yield { type: 'message_complete', usage: args.usage }
+  }
+
+  private async *runAssistantTurn(args: {
+    input: SendMessageInput
+    snapshot: RuntimeProviderSnapshot
+    messages: ChatModelMessage[]
+    usage: TokenUsage
+    toolDefinitions: ToolDefinition[]
+    workDir: string
+    sessionStartContext?: string
+    computerUseRouting: ComputerUseRouting | null
+    loop: number
+  }): AsyncIterable<ServerMessage, {
+    blocks: ChatContentBlock[]
+    toolCalls: ToolCall[]
+    failed: boolean
+  }> {
+    yield { type: 'status', state: 'thinking' }
+
+    const blocks: ChatContentBlock[] = []
+    const toolCalls: ToolCall[] = []
+    const activeToolBlocks = new Map<number, ActiveToolBlock>()
+    const activeBlockTypes = new Map<number, 'text' | 'thinking' | 'tool_use'>()
+    let currentText = ''
+    let failed = false
+    const systemHints = [
+      buildDesktopIdentityPrompt(args.snapshot.model),
+      ...await this.loadSystemHints(args.workDir),
+    ]
+    if (args.sessionStartContext) {
+      systemHints.push(formatLifecycleHookContext('SessionStart', args.sessionStartContext))
+    }
+    if (args.computerUseRouting) {
+      systemHints.push(args.computerUseRouting.systemHint)
+    }
+
+    const request: ChatModelRequest = {
+      model: args.snapshot.model,
+      max_tokens: DEFAULT_MAX_TOKENS,
+      stream: true,
+      system: systemHints.join('\n\n'),
+      messages: cloneModelMessages(args.messages),
+      tools: args.toolDefinitions.map((tool) => ({
+        name: tool.name,
+        description: tool.description,
+        input_schema: tool.input_schema,
+      })),
+      tool_choice: { type: 'auto' },
+    }
+    if (args.computerUseRouting) {
+      if (args.loop === 0 && args.computerUseRouting.forceInitialToolChoice) {
+        request.tool_choice = args.computerUseRouting.forceInitialToolChoice
+      }
+    }
+
+    for await (const event of this.providerAdapter.stream(
+      request,
+      args.snapshot,
+      args.input.signal,
+    )) {
+      const out = translateCodeModelEvent(event, {
+        usage: args.usage,
+        activeToolBlocks,
+        activeBlockTypes,
+        appendText(text) {
+          currentText += text
+        },
+        closeTextBlock() {
+          if (!currentText) return
+          blocks.push({ type: 'text', text: currentText })
+          currentText = ''
+        },
+        addToolCall(toolCall) {
+          blocks.push({
+            type: 'tool_use',
+            id: toolCall.id,
+            name: toolCall.name,
+            input: toolCall.input,
+          })
+          toolCalls.push(toolCall)
+        },
+      })
+
+      for (const message of out) {
+        yield message
+        if (message.type === 'error') failed = true
+      }
+
+      if (failed) {
+        return { blocks, toolCalls, failed: true }
+      }
+    }
+
+    if (currentText) {
+      blocks.push({ type: 'text', text: currentText })
+    }
+
+    return { blocks, toolCalls, failed: false }
+  }
+
+  private async loadSystemHints(workDir: string): Promise<string[]> {
+    const hints: string[] = []
+    const projectHint = await this.projectContexts.getSystemHint(workDir).catch(() => '')
+    if (projectHint.trim()) hints.push(projectHint)
+
+    const provider = this.tools as Partial<{
+      getSystemHints(workDir: string): Promise<string[]>
+    }>
+    if (typeof provider.getSystemHints !== 'function') return hints
+    try {
+      hints.push(...(await provider.getSystemHints(workDir)).filter((hint) => hint.trim()))
+    } catch {
+      // Tool hints are optional; project instructions should still be applied.
+    }
+    return hints
+  }
+
+  private async prepareTools(workDir: string): Promise<void> {
+    const provider = this.tools as Partial<{
+      prepare(workDir: string): Promise<void>
+    }>
+    if (typeof provider.prepare !== 'function') return
+    await provider.prepare(workDir).catch((err) => {
+      console.warn(
+        '[CodeEngine] failed to prepare tool runtime:',
+        err instanceof Error ? err.message : String(err),
+      )
+    })
+  }
+
+  private async *executeToolCall(args: {
+    input: SendMessageInput
+    toolCall: ToolCall
+    workDir: string
+  }): AsyncIterable<ServerMessage, {
+    content: ToolExecutionResultContent
+    isError: boolean
+    metadata?: ToolExecutionMetadata
+  }> {
+    const risk = this.tools.getRisk(args.toolCall.name)
+    if (!risk) {
+      const content = `Unknown tool: ${args.toolCall.name}`
+      yield {
+        type: 'tool_result',
+        toolUseId: args.toolCall.id,
+        content,
+        isError: true,
+      }
+      return { content, isError: true }
+    }
+
+    let toolInput = args.toolCall.input
+    const requestId = crypto.randomUUID()
+    const permissionRequest = {
+      requestId,
+      sessionId: args.input.sessionId,
+      projectPath: args.workDir,
+      toolUseId: args.toolCall.id,
+      toolName: args.toolCall.name,
+      input: toolInput,
+      risk,
+      description: describeToolCall(args.toolCall.name, toolInput),
+    }
+
+    if (this.permissions.shouldAsk(permissionRequest, args.input.settings?.permissionMode)) {
+      yield {
+        type: 'permission_request',
+        requestId,
+        toolName: args.toolCall.name,
+        toolUseId: args.toolCall.id,
+        input: toolInput,
+        description: permissionRequest.description,
+      }
+
+      const decision = await this.permissions.waitForDecision(
+        permissionRequest,
+        args.input.signal,
+        args.input.settings?.permissionMode,
+      )
+      if (!decision.allowed) {
+        const content = 'User denied this tool call.'
+        yield {
+          type: 'tool_result',
+          toolUseId: args.toolCall.id,
+          content,
+          isError: true,
+        }
+        return { content, isError: true }
+      }
+      if (decision.updatedInput) {
+        toolInput = decision.updatedInput
+      }
+    }
+
+    yield {
+      type: 'status',
+      state: 'tool_executing',
+      verb: describeToolCall(args.toolCall.name, toolInput),
+    }
+    const result = yield* this.executeToolWithProgress({
+      input: args.input,
+      toolCall: args.toolCall,
+      toolInput,
+      workDir: args.workDir,
+    })
+    const isError = result.isError === true
+    yield {
+      type: 'tool_result',
+      toolUseId: args.toolCall.id,
+      content: result.content,
+      isError,
+      metadata: result.metadata,
+    }
+    return { content: result.content, isError, metadata: result.metadata }
+  }
+
+  private async *executeToolWithProgress(args: {
+    input: SendMessageInput
+    toolCall: ToolCall
+    toolInput: Record<string, unknown>
+    workDir: string
+  }): AsyncIterable<ServerMessage, {
+    content: ToolExecutionResultContent
+    isError?: boolean
+    metadata?: ToolExecutionMetadata
+  }> {
+    const progressEvents: ServerMessage[] = []
+    let wake: (() => void) | null = null
+
+    const enqueue = (event: ToolExecutionEvent) => {
+      progressEvents.push(event as ServerMessage)
+      if (wake) {
+        const resolve = wake
+        wake = null
+        resolve()
+      }
+    }
+
+    const execution = this.tools.execute(args.toolCall.name, args.toolInput, {
+      sessionId: args.input.sessionId,
+      workDir: args.workDir,
+      signal: args.input.signal,
+      toolUseId: args.toolCall.id,
+      onEvent: enqueue,
+    })
+
+    let done = false
+    let finalResult: {
+      content: ToolExecutionResultContent
+      isError?: boolean
+      metadata?: ToolExecutionMetadata
+    } | null = null
+
+    execution
+      .then((result) => {
+        finalResult = result
+      })
+      .catch((err) => {
+        finalResult = {
+          content: err instanceof Error ? err.message : String(err),
+          isError: true,
+        }
+      })
+      .finally(() => {
+        done = true
+        if (wake) {
+          const resolve = wake
+          wake = null
+          resolve()
+        }
+      })
+
+    while (!done || progressEvents.length > 0) {
+      while (progressEvents.length > 0) {
+        yield progressEvents.shift()!
+      }
+      if (done) break
+      await new Promise<void>((resolve) => {
+        wake = resolve
+      })
+    }
+
+    return finalResult ?? {
+      content: 'Tool finished without a result.',
+      isError: true,
+    }
+  }
+
+  private async loadHistory(sessionId: string): Promise<ChatModelMessage[]> {
+    const messages = await this.sessionStore.getSessionMessages(sessionId).catch(() => [])
+    return messages
+      .map((message) => normalizeHistoryMessage(message))
+      .filter((message): message is ChatModelMessage => message !== null)
+  }
+
+  private async *runComputerUseDirectIntent(args: {
+    input: SendMessageInput
+    snapshot: RuntimeProviderSnapshot
+    workDir: string
+    parentUuid: string | null
+    directIntent: ComputerUseDirectIntentPlan
+  }): AsyncIterable<ServerMessage, DirectIntentRunResult> {
+    let parentUuid = args.parentUuid
+    const modelMessages: ChatModelMessage[] = []
+
+    const accessResult = yield* this.executeSyntheticToolCall({
+      input: args.input,
+      snapshot: args.snapshot,
+      workDir: args.workDir,
+      parentUuid,
+      name: args.directIntent.requestAccess.name,
+      toolInput: args.directIntent.requestAccess.input,
+    })
+    parentUuid = accessResult.parentUuid
+    modelMessages.push(syntheticAssistantMessage(accessResult), syntheticToolResultMessage(accessResult))
+    if (accessResult.isError) {
+      parentUuid = await this.persistAssistantText({
+        sessionId: args.input.sessionId,
+        snapshot: args.snapshot,
+        parentUuid,
+        text: args.directIntent.failureText,
+      })
+      yield { type: 'content_start', blockType: 'text' }
+      yield { type: 'content_delta', text: args.directIntent.failureText }
+      return { parentUuid, shouldContinue: false, modelMessages }
+    }
+
+    const intentResult = yield* this.executeSyntheticToolCall({
+      input: args.input,
+      snapshot: args.snapshot,
+      workDir: args.workDir,
+      parentUuid,
+      name: args.directIntent.desktopIntent.name,
+      toolInput: args.directIntent.desktopIntent.input,
+    })
+    parentUuid = intentResult.parentUuid
+    modelMessages.push(syntheticAssistantMessage(intentResult), syntheticToolResultMessage(intentResult))
+
+    const completed = !intentResult.isError && toolResultReportsCompleted(intentResult.content)
+    if (!completed) {
+      return { parentUuid, shouldContinue: true, modelMessages }
+    }
+
+    const text = args.directIntent.successText
+    parentUuid = await this.persistAssistantText({
+      sessionId: args.input.sessionId,
+      snapshot: args.snapshot,
+      parentUuid,
+      text,
+    })
+    yield { type: 'content_start', blockType: 'text' }
+    yield { type: 'content_delta', text }
+
+    return { parentUuid, shouldContinue: false, modelMessages }
+  }
+
+  private async *executeSyntheticToolCall(args: {
+    input: SendMessageInput
+    snapshot: RuntimeProviderSnapshot
+    workDir: string
+    parentUuid: string | null
+    name: string
+    toolInput: Record<string, unknown>
+  }): AsyncIterable<ServerMessage, {
+    parentUuid: string | null
+    toolCall: ToolCall
+    content: ToolExecutionResultContent
+    isError: boolean
+  }> {
+    const toolCall: ToolCall = {
+      id: `toolu_direct_${crypto.randomUUID()}`,
+      name: args.name,
+      input: args.toolInput,
+    }
+
+    yield {
+      type: 'content_start',
+      blockType: 'tool_use',
+      toolName: toolCall.name,
+      toolUseId: toolCall.id,
+    }
+    yield {
+      type: 'tool_use_complete',
+      toolName: toolCall.name,
+      toolUseId: toolCall.id,
+      input: toolCall.input,
+    }
+
+    const parentUuid = await this.sessionStore.appendAssistantMessage(
+      args.input.sessionId,
+      [{
+        type: 'tool_use',
+        id: toolCall.id,
+        name: toolCall.name,
+        input: toolCall.input,
+      }],
+      { model: args.snapshot.model, parentUuid: args.parentUuid },
+    ) ?? args.parentUuid
+
+    const result = yield* this.executeToolCall({
+      input: args.input,
+      toolCall,
+      workDir: args.workDir,
+    })
+
+    await this.sessionStore.appendUserMessage(args.input.sessionId, [{
+      type: 'tool_result',
+      tool_use_id: toolCall.id,
+      content: result.content,
+      is_error: result.isError,
+      ...(result.metadata ? { metadata: result.metadata } : {}),
+    }])
+
+    return {
+      parentUuid,
+      toolCall,
+      content: result.content,
+      isError: result.isError,
+    }
+  }
+
+  private async persistAssistantText(args: {
+    sessionId: string
+    snapshot: RuntimeProviderSnapshot
+    parentUuid: string | null
+    text: string
+  }): Promise<string | null> {
+    return await this.sessionStore.appendAssistantMessage(
+      args.sessionId,
+      [{ type: 'text', text: args.text }],
+      { model: args.snapshot.model, parentUuid: args.parentUuid },
+    ) ?? args.parentUuid
+  }
+}
+
+function syntheticAssistantMessage(result: SyntheticToolCallResult): ChatModelMessage {
+  return {
+    role: 'assistant',
+    content: [{
+      type: 'tool_use',
+      id: result.toolCall.id,
+      name: result.toolCall.name,
+      input: result.toolCall.input,
+    }],
+  }
+}
+
+function syntheticToolResultMessage(result: SyntheticToolCallResult): ChatModelMessage {
+  return {
+    role: 'user',
+    content: [{
+      type: 'tool_result',
+      tool_use_id: result.toolCall.id,
+      content: result.content,
+      is_error: result.isError,
+    }],
+  }
+}
+
+type TranslateContext = {
+  usage: TokenUsage
+  activeToolBlocks: Map<number, ActiveToolBlock>
+  activeBlockTypes: Map<number, 'text' | 'thinking' | 'tool_use'>
+  appendText(text: string): void
+  closeTextBlock(): void
+  addToolCall(toolCall: ToolCall): void
+}
+
+function translateCodeModelEvent(
+  event: ModelStreamEvent,
+  context: TranslateContext,
+): ServerMessage[] {
+  switch (event.event) {
+    case 'message_start': {
+      const message = event.data.message as Record<string, unknown> | undefined
+      copyUsage(message?.usage as Record<string, unknown> | undefined, context.usage)
+      return []
+    }
+
+    case 'content_block_start': {
+      const index = numberFromUnknown(event.data.index) ?? 0
+      const block = event.data.content_block as Record<string, unknown> | undefined
+      if (!block) return []
+
+      if (block.type === 'text') {
+        context.activeBlockTypes.set(index, 'text')
+        return [{ type: 'content_start', blockType: 'text' }]
+      }
+
+      if (block.type === 'thinking') {
+        context.activeBlockTypes.set(index, 'thinking')
+        return []
+      }
+
+      if (block.type === 'tool_use') {
+        context.closeTextBlock()
+        const id = typeof block.id === 'string' ? block.id : `toolu_${crypto.randomUUID()}`
+        const name = typeof block.name === 'string' ? block.name : 'unknown_tool'
+        const initialInput = block.input && typeof block.input === 'object'
+          ? block.input as Record<string, unknown>
+          : {}
+        context.activeBlockTypes.set(index, 'tool_use')
+        context.activeToolBlocks.set(index, {
+          id,
+          name,
+          inputJson: '',
+          initialInput,
+        })
+        return [{
+          type: 'content_start',
+          blockType: 'tool_use',
+          toolName: name,
+          toolUseId: id,
+        }]
+      }
+
+      return []
+    }
+
+    case 'content_block_delta': {
+      const index = numberFromUnknown(event.data.index) ?? 0
+      const delta = event.data.delta as Record<string, unknown> | undefined
+      if (!delta) return []
+
+      if (delta.type === 'text_delta' && typeof delta.text === 'string') {
+        context.appendText(delta.text)
+        return [{ type: 'content_delta', text: delta.text }]
+      }
+
+      if (delta.type === 'thinking_delta' && typeof delta.thinking === 'string') {
+        return [{ type: 'thinking', text: delta.thinking }]
+      }
+
+      if (delta.type === 'input_json_delta' && typeof delta.partial_json === 'string') {
+        const tool = context.activeToolBlocks.get(index)
+        if (tool) tool.inputJson += delta.partial_json
+        return [{ type: 'content_delta', toolInput: delta.partial_json }]
+      }
+
+      return []
+    }
+
+    case 'content_block_stop': {
+      const index = numberFromUnknown(event.data.index) ?? 0
+      const blockType = context.activeBlockTypes.get(index)
+      context.activeBlockTypes.delete(index)
+
+      if (blockType === 'text') {
+        context.closeTextBlock()
+        return []
+      }
+
+      if (blockType === 'tool_use') {
+        const tool = context.activeToolBlocks.get(index)
+        context.activeToolBlocks.delete(index)
+        if (!tool) return []
+        const input = parseToolInput(tool)
+        context.addToolCall({ id: tool.id, name: tool.name, input })
+        return [{
+          type: 'tool_use_complete',
+          toolName: tool.name,
+          toolUseId: tool.id,
+          input,
+        }]
+      }
+
+      return []
+    }
+
+    case 'message_delta':
+      copyUsage(event.data.usage as Record<string, unknown> | undefined, context.usage)
+      return []
+
+    case 'message_stop':
+      return []
+
+    case 'error': {
+      const error = event.data.error as Record<string, unknown> | undefined
+      return [{
+        type: 'error',
+        code: typeof error?.type === 'string' ? error.type : 'PROVIDER_ERROR',
+        message: typeof error?.message === 'string'
+          ? error.message
+          : 'Provider returned an error.',
+      }]
+    }
+
+    default:
+      return []
+  }
+}
+
+function parseToolInput(tool: ActiveToolBlock): Record<string, unknown> {
+  if (!tool.inputJson.trim()) return tool.initialInput
+  try {
+    const parsed = JSON.parse(tool.inputJson)
+    return parsed && typeof parsed === 'object'
+      ? parsed as Record<string, unknown>
+      : {}
+  } catch {
+    return tool.initialInput
+  }
+}
+
+function buildUserMessage(
+  content: string,
+  attachments?: AttachmentRef[],
+): ChatModelMessage {
+  const blocks: ChatContentBlock[] = []
+  if (content.trim()) blocks.push({ type: 'text', text: content })
+
+  for (const attachment of attachments ?? []) {
+    if (attachment.type !== 'image' || !attachment.data) continue
+    const match = attachment.data.match(/^data:(.+?);base64,(.*)$/)
+    blocks.push({
+      type: 'image',
+      source: {
+        type: 'base64',
+        media_type: match?.[1] || attachment.mimeType || 'image/png',
+        data: match?.[2] || attachment.data,
+      },
+    })
+  }
+
+  return {
+    role: 'user',
+    content: blocks.length === 1 && blocks[0]?.type === 'text'
+      ? blocks[0].text
+      : blocks,
+  }
+}
+
+function normalizeHistoryMessage(message: MessageEntry): ChatModelMessage | null {
+  if (message.type === 'user') {
+    const content = normalizeHistoryContent(message.content)
+    return content ? { role: 'user', content } : null
+  }
+
+  if (message.type === 'assistant' || message.type === 'tool_use') {
+    const content = normalizeHistoryContent(message.content)
+    return content ? { role: 'assistant', content } : null
+  }
+
+  if (message.type === 'tool_result') {
+    const content = normalizeHistoryContent(message.content)
+    return content ? { role: 'user', content } : null
+  }
+
+  return null
+}
+
+function cloneModelMessages(messages: ChatModelMessage[]): ChatModelMessage[] {
+  return messages.map((message) => ({
+    ...message,
+    content: Array.isArray(message.content)
+      ? message.content.map((block) => ({ ...block }))
+      : message.content,
+  }))
+}
+
+function normalizeHistoryContent(
+  content: unknown,
+): ChatModelMessage['content'] | null {
+  if (typeof content === 'string') return content
+  if (!Array.isArray(content)) return null
+
+  const blocks: ChatContentBlock[] = []
+  for (const block of content as Array<Record<string, unknown>>) {
+    if (block.type === 'text' && typeof block.text === 'string') {
+      blocks.push({ type: 'text', text: block.text })
+    } else if (
+      block.type === 'tool_use' &&
+      typeof block.id === 'string' &&
+      typeof block.name === 'string'
+    ) {
+      blocks.push({
+        type: 'tool_use',
+        id: block.id,
+        name: block.name,
+        input: block.input && typeof block.input === 'object'
+          ? block.input as Record<string, unknown>
+          : {},
+      })
+    } else if (
+      block.type === 'tool_result' &&
+      typeof block.tool_use_id === 'string'
+    ) {
+      blocks.push({
+        type: 'tool_result',
+        tool_use_id: block.tool_use_id,
+        content: normalizeToolResultContent(block.content),
+        is_error: block.is_error === true,
+      })
+    }
+  }
+
+  if (blocks.length === 0) return null
+  if (blocks.length === 1 && blocks[0]?.type === 'text') return blocks[0].text
+  return blocks
+}
+
+function normalizeToolResultContent(content: unknown): string | ChatContentBlock[] {
+  if (typeof content === 'string') return content
+  if (!Array.isArray(content)) return JSON.stringify(content ?? '')
+
+  const blocks: ChatContentBlock[] = []
+  for (const block of content as Array<Record<string, unknown>>) {
+    if (block.type === 'text' && typeof block.text === 'string') {
+      blocks.push({ type: 'text', text: block.text })
+      continue
+    }
+    if (block.type === 'image' && block.source && typeof block.source === 'object') {
+      const source = block.source as Record<string, unknown>
+      if (
+        source.type === 'base64' &&
+        typeof source.media_type === 'string' &&
+        typeof source.data === 'string'
+      ) {
+        blocks.push({
+          type: 'image',
+          source: {
+            type: 'base64',
+            media_type: source.media_type,
+            data: source.data,
+          },
+        })
+      }
+    }
+  }
+
+  return blocks.length > 0 ? blocks : JSON.stringify(content)
+}
+
+function describeToolCall(name: string, input: Record<string, unknown>): string {
+  if (name === 'read_file' && typeof input.file_path === 'string') {
+    return `Read ${input.file_path}`
+  }
+  if (name === 'list_files') return 'List project files'
+  if (name === 'search_text' && typeof input.pattern === 'string') {
+    return `Search for ${input.pattern}`
+  }
+  if (name === 'write_file' && typeof input.file_path === 'string') {
+    return `Write ${input.file_path}`
+  }
+  if (name === 'edit_file' && typeof input.file_path === 'string') {
+    return `Edit ${input.file_path}`
+  }
+  if (name === 'apply_patch') return 'Apply patch'
+  if (name === 'run_command' && typeof input.command === 'string') {
+    return `Run ${input.command}`
+  }
+  if (name === 'agent') {
+    const agentType = typeof input.subagent_type === 'string' ? input.subagent_type : 'general-purpose'
+    const description = typeof input.description === 'string' && input.description.trim()
+      ? `: ${input.description.trim()}`
+      : ''
+    return `Run ${agentType} agent${description}`
+  }
+  return name
+}
+
+function copyUsage(
+  source: Record<string, unknown> | undefined,
+  target: TokenUsage,
+): void {
+  if (!source) return
+  const inputTokens = numberFromUnknown(source.input_tokens)
+  const outputTokens = numberFromUnknown(source.output_tokens)
+  const cacheRead = numberFromUnknown(source.cache_read_input_tokens)
+  const cacheCreation = numberFromUnknown(source.cache_creation_input_tokens)
+
+  if (inputTokens !== undefined) target.input_tokens = inputTokens
+  if (outputTokens !== undefined) target.output_tokens = outputTokens
+  if (cacheRead !== undefined) target.cache_read_tokens = cacheRead
+  if (cacheCreation !== undefined) target.cache_creation_tokens = cacheCreation
+}
+
+function numberFromUnknown(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined
+}
+
+function hookFeedbackMessage(
+  result: { blocked?: string; additionalContext?: string } | null,
+): string {
+  if (!result) return ''
+  return [
+    result.blocked ? `Stop hook feedback: ${result.blocked}` : '',
+    result.additionalContext ?? '',
+  ].filter(Boolean).join('\n\n')
+}
+
+function appendUserPromptHookContext(
+  prompt: string,
+  additionalContext: string | undefined,
+): string {
+  if (!additionalContext) return prompt
+  return [
+    prompt,
+    '',
+    'UserPromptSubmit hook additional context:',
+    additionalContext,
+  ].join('\n')
+}
+
+function formatLifecycleHookContext(eventName: string, additionalContext: string): string {
+  return `${eventName} hook additional context:\n${additionalContext}`
+}
+
+export const codeEngine = new CodeEngine()

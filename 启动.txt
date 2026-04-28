@@ -1,0 +1,18 @@
+桌面
+
+cd D:\A-work\model-project\Ycode-desk\cc-haha\desktop
+bun run tauri dev
+
+
+清缓存
+cargo clean
+
+浏览器
+
+后端：bun run src/server/index.ts
+前端：cd desktop && bun run dev --host 127.0.0.1 --port 2024
+
+
+D:\A-work\model-project\Ycode-desk\cc-haha
+本地模型
+bun run src/local-model/index.ts

@@ -1,0 +1,64 @@
+# 桌面端文档
+
+> 图形化的 AI Code Editor，支持多会话、多标签、IM 接入的完整桌面体验。
+
+![桌面端界面](../images/desktop_ui/01_full_ui.png)
+
+---
+
+## 文档目录
+
+### [快速上手](./01-quick-start.md)
+
+面向用户的桌面端使用指南：界面布局、对话操作、多标签、权限控制、项目管理、模型配置、IM 适配器、定时任务。
+
+### [架构设计](./02-architecture.md)
+
+面向开发者的技术架构：原生桌面 runtime（Tauri → Desktop Server → Chat/Code Engine）、WebSocket 协议、HTTP API、状态管理、协议代理、适配器桥接、目录结构。
+
+### [功能详解](./03-features.md)
+
+深入每个功能模块：聊天引擎、代码展示、工具调用、Agent Teams、提供商管理、技能/Agent、定时任务、IM 适配器、设计系统。
+
+### [安装指南](./04-installation.md)
+
+下载安装、macOS/Windows 常见问题、Web UI 模式。
+
+### [原生桌面端 Runtime 演进方案](./05-native-runtime-roadmap.md)
+
+面向后端重构的架构决策：彻底摆脱 CLI 运行依赖，只借鉴 CLI 的 agent 思想，建设 Ycode Desktop 自己的 Conversation Engine、Provider Adapter、Tool Runtime、Permission Runtime 和桌面端会话存储。
+
+---
+
+## 快速开始
+
+### 用户
+
+1. 阅读 [安装指南](./04-installation.md) 下载安装
+2. 阅读 [快速上手](./01-quick-start.md) 了解界面和操作
+3. 配置 AI 模型提供商，开始对话
+
+### 开发者
+
+1. 阅读 [架构设计](./02-architecture.md) 理解当前实现
+2. 阅读 [原生桌面端 Runtime 演进方案](./05-native-runtime-roadmap.md) 理解目标架构和去 CLI 化路线
+3. 关键源码位置：
+   - `desktop/src/` — React 前端
+   - `desktop/src-tauri/` — Tauri Rust 后端
+   - `desktop/sidecars/` — 桌面后台服务入口
+   - `src/server/` — Express API 服务端
+   - `adapters/` — IM 适配器
+
+---
+
+## 核心概念
+
+| 概念 | 说明 |
+|------|------|
+| **Tauri** | 跨平台桌面框架，Rust 管理窗口和 Sidecar 进程 |
+| **Sidecar** | 随主进程启动的后台服务，运行 Desktop Server 和可选适配器 |
+| **Session** | 一次对话会话，绑定工作目录，通过 WebSocket 通信 |
+| **Tab** | 标签页，对应一个 Session 或特殊页面 |
+| **Provider** | AI 模型提供商，支持 Anthropic/OpenAI 兼容接口 |
+| **Adapter** | IM 适配器，Telegram/飞书接入 Ycode Desktop runtime |
+| **Store** | Zustand 状态容器，按领域拆分管理 |
