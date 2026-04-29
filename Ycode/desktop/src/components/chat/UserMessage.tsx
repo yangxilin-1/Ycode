@@ -19,8 +19,8 @@ export function UserMessage({ content, attachments }: Props) {
 
         {hasText && (
           <div
-            className="bg-[var(--color-surface-user-msg)] px-5 py-3.5 text-[15px] leading-[1.65] text-[var(--color-text-primary)] whitespace-pre-wrap break-words"
-            style={{ borderRadius: '20px 6px 20px 20px', boxShadow: '0 1px 2px rgba(124,111,217,0.08)' }}
+            className="border border-[var(--color-user-msg-border)] bg-[var(--color-surface-user-msg)] px-5 py-3.5 text-[15px] leading-[1.65] text-[var(--color-text-primary)] whitespace-pre-wrap break-words"
+            style={{ borderRadius: '20px 6px 20px 20px', boxShadow: 'var(--shadow-user-msg)' }}
           >
             {content}
           </div>
