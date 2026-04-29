@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useUIStore } from '../../stores/uiStore'
 import { useSessionStore } from '../../stores/sessionStore'
 import { WorkspacePanel } from './WorkspacePanel'
@@ -16,10 +16,26 @@ export function WorkspaceShell({ sessionId, children }: Props) {
   const terminalOpen = useUIStore((s) => s.terminalOpen)
   const session = useSessionStore((s) => s.sessions.find((item) => item.id === sessionId))
   const [selectedFile, setSelectedFile] = useState<string | null>(null)
+  const [selectedReviewFile, setSelectedReviewFile] = useState<string | null>(null)
+
+  useEffect(() => {
+    setSelectedFile(null)
+    setSelectedReviewFile(null)
+  }, [sessionId])
 
   const handleSelectFile = (path: string) => {
     setSelectedFile(path)
     openPanel('preview')
+  }
+
+  const handleSelectReviewFile = (path: string) => {
+    setSelectedReviewFile(path)
+    setSelectedFile(null)
+    openPanel('preview')
+  }
+
+  const handleClearSelectedFile = () => {
+    setSelectedFile(null)
   }
 
   return (
@@ -33,7 +49,9 @@ export function WorkspaceShell({ sessionId, children }: Props) {
             sessionId={sessionId}
             panel="files"
             selectedFile={selectedFile}
+            selectedReviewFile={selectedReviewFile}
             onSelectFile={handleSelectFile}
+            onSelectReviewFile={handleSelectReviewFile}
             onClose={() => closePanel('files')}
           />
         )}
@@ -42,7 +60,10 @@ export function WorkspaceShell({ sessionId, children }: Props) {
             sessionId={sessionId}
             panel="preview"
             selectedFile={selectedFile}
+            selectedReviewFile={selectedReviewFile}
             onSelectFile={handleSelectFile}
+            onSelectReviewFile={handleSelectReviewFile}
+            onClearSelectedFile={handleClearSelectedFile}
             onClose={() => closePanel('preview')}
           />
         )}
@@ -51,7 +72,9 @@ export function WorkspaceShell({ sessionId, children }: Props) {
             sessionId={sessionId}
             panel="timeline"
             selectedFile={selectedFile}
+            selectedReviewFile={selectedReviewFile}
             onSelectFile={handleSelectFile}
+            onSelectReviewFile={handleSelectReviewFile}
             onClose={() => closePanel('timeline')}
           />
         )}

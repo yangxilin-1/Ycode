@@ -38,6 +38,8 @@ export const en = {
   'titlebar.code': 'Code',
   'titlebar.terminal': 'Terminal',
   'titlebar.history': 'History',
+  'titlebar.previousTab': 'Previous tab',
+  'titlebar.nextTab': 'Next tab',
 
   // ─── Status Bar ──────────────────────────────────────
   'status.connected': 'Connected',

@@ -1,12 +1,32 @@
-import { useEffect, useMemo, useState } from 'react'
-import { ChevronDown, ChevronRight } from 'lucide-react'
-import { workspaceApi, type WorkspaceEntry } from '../../api/workspace'
+import { useEffect, useState } from 'react'
 import {
-  CodeLineIcon,
-  FileLineIcon,
-  FolderLineIcon,
-  ImageLineIcon,
-} from '../shared/LineIcons'
+  Atom,
+  BookOpen,
+  Box,
+  Braces,
+  ChevronDown,
+  ChevronRight,
+  CodeXml,
+  Database,
+  File,
+  FileArchive,
+  FileCode2,
+  FileCog,
+  FileImage,
+  FileKey,
+  FileText,
+  Folder,
+  FolderOpen,
+  GitBranch,
+  Hash,
+  Image,
+  Package,
+  Palette,
+  Settings,
+  Terminal,
+  type LucideIcon,
+} from 'lucide-react'
+import { workspaceApi, type WorkspaceEntry } from '../../api/workspace'
 
 type Props = {
   sessionId: string
@@ -139,8 +159,6 @@ function TreeNode({
     return () => { cancelled = true }
   }, [canExpand, entry.relativePath, expanded, sessionId])
 
-  const icon = useMemo(() => <EntryIcon entry={entry} />, [entry])
-
   return (
     <div>
       <button
@@ -167,7 +185,13 @@ function TreeNode({
         ) : (
           <span className="h-4 w-4 shrink-0" />
         )}
-        <span className="shrink-0 text-[var(--color-text-tertiary)]">{icon}</span>
+        <WorkspaceFileIcon
+          name={entry.name}
+          path={entry.relativePath}
+          isDirectory={entry.isDirectory}
+          isOpen={expanded}
+          size={18}
+        />
         <span className="min-w-0 flex-1 truncate">{entry.name}</span>
       </button>
 
@@ -209,14 +233,183 @@ function TreeHint({ text, compact = false, depth = 0 }: { text: string; compact?
   )
 }
 
-function EntryIcon({ entry }: { entry: WorkspaceEntry }) {
-  if (entry.isDirectory) return <FolderLineIcon size={18} />
-  const ext = entry.name.split('.').pop()?.toLowerCase() || ''
-  if (['tsx', 'jsx', 'ts', 'js', 'mjs', 'html', 'htm', 'css'].includes(ext)) {
-    return <CodeLineIcon size={18} />
+type WorkspaceFileIconProps = {
+  name?: string
+  path?: string
+  isDirectory?: boolean
+  isOpen?: boolean
+  size?: number
+}
+
+type IconDefinition = {
+  icon?: LucideIcon
+  color: string
+  badge?: string
+}
+
+export function WorkspaceFileIcon({
+  name,
+  path,
+  isDirectory = false,
+  isOpen = false,
+  size = 18,
+}: WorkspaceFileIconProps) {
+  const fileName = name || path?.split(/[\\/]/).pop() || ''
+  const definition = getWorkspaceFileIcon(fileName, isDirectory, isOpen)
+  const boxStyle = { width: size, height: size }
+
+  if (definition.badge) {
+    return (
+      <span
+        className="inline-flex shrink-0 select-none items-center justify-center rounded-[4px] border font-[var(--font-mono)] font-semibold leading-none"
+        style={{
+          ...boxStyle,
+          borderColor: `${definition.color}44`,
+          backgroundColor: `${definition.color}18`,
+          color: definition.color,
+          fontSize: Math.max(8, Math.round(size * 0.48)),
+        }}
+        aria-hidden="true"
+      >
+        {definition.badge}
+      </span>
+    )
   }
-  if (['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg'].includes(ext)) {
-    return <ImageLineIcon size={18} />
+
+  const Icon = definition.icon ?? File
+  return (
+    <span
+      className="inline-flex shrink-0 items-center justify-center"
+      style={{ ...boxStyle, color: definition.color }}
+      aria-hidden="true"
+    >
+      <Icon size={size} strokeWidth={2} />
+    </span>
+  )
+}
+
+function getWorkspaceFileIcon(fileName: string, isDirectory: boolean, isOpen: boolean): IconDefinition {
+  const normalized = fileName.toLowerCase()
+
+  if (isDirectory) {
+    const folder = getFolderIcon(normalized)
+    if (folder) return folder
+    return { icon: isOpen ? FolderOpen : Folder, color: '#D6A23D' }
   }
-  return <FileLineIcon size={18} />
+
+  if (isPackageFile(normalized)) return { icon: Package, color: '#D8695F' }
+  if (isConfigFile(normalized)) return { icon: Settings, color: '#9AA3B2' }
+  if (normalized.startsWith('.env')) return { icon: FileKey, color: '#D6A23D' }
+  if (normalized === '.gitignore' || normalized === '.gitattributes') return { icon: GitBranch, color: '#E96A4A' }
+
+  const ext = normalized.split('.').pop() || ''
+  switch (ext) {
+    case 'tsx':
+    case 'jsx':
+      return { icon: Atom, color: '#58C4DC' }
+    case 'ts':
+    case 'mts':
+    case 'cts':
+      return { badge: 'TS', color: '#3B82F6' }
+    case 'js':
+    case 'mjs':
+    case 'cjs':
+      return { badge: 'JS', color: '#C69026' }
+    case 'html':
+    case 'htm':
+    case 'xml':
+      return { icon: CodeXml, color: '#F97316' }
+    case 'css':
+    case 'scss':
+    case 'sass':
+    case 'less':
+      return { icon: Hash, color: '#38A5FF' }
+    case 'json':
+    case 'jsonc':
+      return { icon: Braces, color: '#D6A23D' }
+    case 'md':
+    case 'mdx':
+      return { icon: BookOpen, color: '#7892B8' }
+    case 'png':
+    case 'jpg':
+    case 'jpeg':
+    case 'gif':
+    case 'webp':
+    case 'svg':
+    case 'ico':
+      return { icon: FileImage, color: '#4FB07A' }
+    case 'sh':
+    case 'bash':
+    case 'zsh':
+    case 'ps1':
+    case 'bat':
+    case 'cmd':
+      return { icon: Terminal, color: '#7FC96A' }
+    case 'sql':
+    case 'db':
+    case 'sqlite':
+      return { icon: Database, color: '#5AA7E8' }
+    case 'zip':
+    case 'gz':
+    case 'tar':
+    case 'rar':
+    case '7z':
+      return { icon: FileArchive, color: '#A988D6' }
+    case 'yaml':
+    case 'yml':
+      return { badge: 'Y', color: '#D97757' }
+    case 'toml':
+    case 'ini':
+      return { icon: FileCog, color: '#9AA3B2' }
+    case 'lock':
+      return { icon: FileKey, color: '#D6A23D' }
+    case 'txt':
+    case 'log':
+      return { icon: FileText, color: '#8A95A8' }
+    default:
+      return { icon: FileCode2, color: '#8A95A8' }
+  }
+}
+
+function getFolderIcon(name: string): IconDefinition | null {
+  if (name === 'node_modules') return { icon: Box, color: '#8A95A8' }
+  if (['src', 'source'].includes(name)) return { icon: FolderOpen, color: '#5B9BFF' }
+  if (['components', 'widgets', 'ui'].includes(name)) return { icon: Atom, color: '#58C4DC' }
+  if (['pages', 'routes', 'app', 'views'].includes(name)) return { icon: FolderOpen, color: '#B783FF' }
+  if (['api', 'server', 'services'].includes(name)) return { icon: Database, color: '#58C28B' }
+  if (['styles', 'theme', 'css'].includes(name)) return { icon: Palette, color: '#F472B6' }
+  if (['public', 'assets', 'images', 'img'].includes(name)) return { icon: Image, color: '#4FB07A' }
+  if (['scripts', 'bin'].includes(name)) return { icon: Terminal, color: '#7FC96A' }
+  if (['config', 'configs', '.config'].includes(name)) return { icon: Settings, color: '#9AA3B2' }
+  if (['docs', 'doc'].includes(name)) return { icon: BookOpen, color: '#7892B8' }
+  return null
+}
+
+function isPackageFile(name: string): boolean {
+  return [
+    'package.json',
+    'package-lock.json',
+    'pnpm-lock.yaml',
+    'bun.lock',
+    'bun.lockb',
+    'yarn.lock',
+    'cargo.toml',
+    'go.mod',
+    'requirements.txt',
+  ].includes(name)
+}
+
+function isConfigFile(name: string): boolean {
+  return [
+    'tsconfig.json',
+    'vite.config.ts',
+    'vitest.config.ts',
+    'tailwind.config.ts',
+    'postcss.config.js',
+    'eslint.config.js',
+    'prettier.config.js',
+    '.prettierrc',
+    '.eslintrc',
+    '.editorconfig',
+  ].includes(name)
 }

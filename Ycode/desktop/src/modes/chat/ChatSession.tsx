@@ -24,7 +24,7 @@ export function ChatSession({ sessionId }: ChatSessionProps) {
   const isEmpty = messages.length === 0 && !streamingText
 
   return (
-    <div className="relative flex h-full min-h-0 flex-col overflow-hidden bg-background text-on-surface">
+    <div className="relative flex h-full min-h-0 flex-col overflow-hidden bg-[var(--color-surface)] text-on-surface">
       {isEmpty ? (
         <div className="flex flex-1 items-center justify-center px-6 py-10">
           <div className="flex w-full max-w-[920px] -translate-y-6 flex-col items-center">

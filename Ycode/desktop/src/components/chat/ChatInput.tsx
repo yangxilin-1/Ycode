@@ -473,18 +473,18 @@ export function ChatInput({ variant = 'default', mode }: ChatInputProps) {
   ) : null
 
   return (
-    <div className={isHeroComposer ? 'w-full bg-transparent p-0' : 'shrink-0 bg-[var(--color-surface)] px-4 py-4'}>
+    <div className={isHeroComposer ? 'w-full bg-transparent p-0' : 'shrink-0 bg-[var(--color-surface)] px-4 pb-5 pt-3'}>
       <div className={isHeroComposer ? 'mx-auto w-full max-w-[760px]' : 'mx-auto max-w-[860px]'}>
         <div
           className={isHeroComposer
             ? 'relative rounded-[24px] bg-[var(--color-surface-container-low)] p-2 shadow-[var(--shadow-float)] border border-[var(--color-border)]'
-            : 'glass-panel relative flex flex-col rounded-xl transition-colors'}
+            : 'composer-card relative flex flex-col overflow-hidden rounded-[22px] transition-[border-color,box-shadow] duration-200'}
           onDragOver={(event) => event.preventDefault()}
           onDrop={handleDrop}
         >
           <div className={isHeroComposer
             ? 'relative flex flex-col rounded-[20px] bg-[var(--color-surface-container-lowest)]'
-            : 'relative flex flex-col rounded-xl'}>
+            : 'relative flex flex-col rounded-[20px] bg-[var(--color-surface-container-lowest)]'}>
           {canUseAtMentions && fileSearchOpen && (
             <FileSearchMenu
               ref={fileSearchRef}
@@ -579,13 +579,13 @@ export function ChatInput({ variant = 'default', mode }: ChatInputProps) {
               placeholder={composerPlaceholder}
               disabled={isWorkspaceMissing}
               rows={1}
-              className="min-h-[48px] w-full resize-none border-none bg-transparent px-4 pb-2.5 pt-3 text-sm leading-6 text-[var(--color-text-primary)] outline-none placeholder:text-[var(--color-text-tertiary)] disabled:opacity-50"
+              className="min-h-[56px] w-full resize-none border-none bg-transparent px-5 pb-3 pt-4 text-sm leading-6 text-[var(--color-text-primary)] outline-none placeholder:text-[var(--color-text-tertiary)] disabled:opacity-50"
             />
           )}
 
           <div className={isHeroComposer
             ? 'flex flex-wrap items-center justify-between gap-2 px-4 pb-3 pt-2'
-            : 'flex flex-wrap items-center justify-between gap-2 rounded-b-xl border-t border-[var(--color-border-separator)] bg-[var(--color-surface-container-low)]/60 px-3 py-2.5'}>
+            : 'flex flex-wrap items-center justify-between gap-2 rounded-b-[20px] border-t border-[var(--color-border-separator)] bg-[var(--color-surface-container-low)]/72 px-4 py-3'}>
             <div className="flex min-w-0 flex-wrap items-center gap-2">
               {canUseSessionTools && (
                 <>

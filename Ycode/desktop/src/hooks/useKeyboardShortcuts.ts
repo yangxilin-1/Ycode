@@ -3,6 +3,8 @@ import { useSessionStore } from '../stores/sessionStore'
 import { useChatStore } from '../stores/chatStore'
 import { useTabStore } from '../stores/tabStore'
 import { useUIStore } from '../stores/uiStore'
+import { useModeStore } from '../stores/modeStore'
+import { useProjectStore } from '../stores/projectStore'
 
 export function useKeyboardShortcuts() {
   const setActiveSession = useSessionStore((s) => s.setActiveSession)
@@ -28,6 +30,15 @@ export function useKeyboardShortcuts() {
       // Cmd+N — New session
       if (meta && e.key === 'n') {
         e.preventDefault()
+        const currentMode = useModeStore.getState().currentMode
+        const activeSession = useSessionStore
+          .getState()
+          .sessions.find((session) => session.id === useTabStore.getState().activeTabId)
+        if (currentMode === 'code' && activeSession?.mode !== 'chat' && activeSession?.workDir) {
+          useProjectStore.getState().setSelectedWorkDir(activeSession.workDir)
+        } else if (currentMode === 'chat') {
+          useProjectStore.getState().setSelectedWorkDir(null)
+        }
         setActiveSession(null)
         setActiveView('code')
       }

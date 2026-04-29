@@ -1,8 +1,12 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
+  ArrowLeft,
+  ArrowRight,
   Folder as FolderIcon,
   History,
+  PanelLeft,
   PanelRight,
+  SquarePen,
   SquareTerminal,
 } from 'lucide-react'
 import { Sidebar } from './Sidebar'
@@ -15,7 +19,8 @@ import { useKeyboardShortcuts } from '../../hooks/useKeyboardShortcuts'
 import { initializeDesktopServerUrl } from '../../lib/desktopRuntime'
 import { ModeSelector } from '../../modes/ModeSelector'
 import { useModeStore } from '../../stores/modeStore'
-import { useTabStore, SETTINGS_TAB_ID } from '../../stores/tabStore'
+import { useProjectStore } from '../../stores/projectStore'
+import { useTabStore, SETTINGS_TAB_ID, type Tab } from '../../stores/tabStore'
 import { useChatStore } from '../../stores/chatStore'
 import { useSessionStore } from '../../stores/sessionStore'
 import { useTranslation } from '../../i18n'
@@ -23,6 +28,7 @@ import { workspaceApi } from '../../api/workspace'
 
 const isTauri = typeof window !== 'undefined' && ('__TAURI_INTERNALS__' in window || '__TAURI__' in window)
 const isMac = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform)
+type NavigationEntry = string | null
 
 export function AppShell() {
   const fetchSettings = useSettingsStore((s) => s.fetchAll)
@@ -39,19 +45,44 @@ export function AppShell() {
   const currentMode = useModeStore((s) => s.currentMode)
   const [ready, setReady] = useState(false)
   const [startupError, setStartupError] = useState<string | null>(null)
+  const [navigationVersion, bumpNavigationVersion] = useState(0)
+  const currentNavigationRef = useRef<NavigationEntry | undefined>(undefined)
+  const backStackRef = useRef<NavigationEntry[]>([])
+  const forwardStackRef = useRef<NavigationEntry[]>([])
+  const skipHistoryRef = useRef(false)
   const t = useTranslation()
   const activeTab = tabs.find((tab) => tab.sessionId === activeTabId)
   const activeSession = sessions.find((session) => session.id === activeTabId)
+  const isSettingsSurface = activeTab?.type === 'settings'
   const isSessionSurface = !activeTab || activeTab.type === 'session'
   const surfaceMode = activeSession?.mode ?? currentMode
   const isCodeSurface = isSessionSurface && surfaceMode === 'code'
   const isChatSurface = isSessionSurface && surfaceMode === 'chat'
   const topToolCount = isCodeSurface ? 4 : isChatSurface ? 2 : 0
+  const canNavigateBack = navigationVersion >= 0 && hasValidNavigationTarget(backStackRef.current, tabs)
+  const canNavigateForward = navigationVersion >= 0 && hasValidNavigationTarget(forwardStackRef.current, tabs)
 
   const handleNewSession = () => {
-    // 新建会话不预创建 session，仅切回空状态页；用户发送文本后才创建会话并出现在历史
+    if (currentMode === 'code' && activeSession?.mode !== 'chat' && activeSession?.workDir) {
+      useProjectStore.getState().setSelectedWorkDir(activeSession.workDir)
+    } else if (currentMode === 'chat') {
+      useProjectStore.getState().setSelectedWorkDir(null)
+    }
     useSessionStore.setState({ activeSessionId: null, currentView: 'empty' })
     useTabStore.setState({ activeTabId: null })
+  }
+
+  const navigateHistory = (direction: -1 | 1) => {
+    const sourceStack = direction === -1 ? backStackRef.current : forwardStackRef.current
+    const target = popValidNavigationTarget(sourceStack, useTabStore.getState().tabs)
+    if (target === undefined) return
+
+    const destinationStack = direction === -1 ? forwardStackRef.current : backStackRef.current
+    destinationStack.push(currentNavigationRef.current ?? activeTabId ?? null)
+    skipHistoryRef.current = true
+    currentNavigationRef.current = target
+    activateNavigationTarget(target)
+    bumpNavigationVersion((version) => version + 1)
   }
 
   useEffect(() => {
@@ -101,6 +132,33 @@ export function AppShell() {
     return () => { unlisten?.() }
   }, [])
 
+  useEffect(() => {
+    if (!ready) return
+
+    const next = activeTabId ?? null
+    if (currentNavigationRef.current === undefined) {
+      currentNavigationRef.current = next
+      bumpNavigationVersion((version) => version + 1)
+      return
+    }
+
+    if (skipHistoryRef.current) {
+      skipHistoryRef.current = false
+      currentNavigationRef.current = next
+      bumpNavigationVersion((version) => version + 1)
+      return
+    }
+
+    const previous = currentNavigationRef.current
+    if (previous === next) return
+
+    backStackRef.current.push(previous)
+    if (backStackRef.current.length > 80) backStackRef.current.shift()
+    forwardStackRef.current = []
+    currentNavigationRef.current = next
+    bumpNavigationVersion((version) => version + 1)
+  }, [activeTabId, ready])
+
   useKeyboardShortcuts()
 
   if (startupError) {
@@ -127,11 +185,20 @@ export function AppShell() {
   }
 
   return (
-    <div className="relative h-screen overflow-hidden bg-[var(--color-surface)]">
+    <div className="relative h-screen overflow-hidden bg-[var(--color-surface-sidebar)]">
+      <TopAppBar
+        sidebarOpen={sidebarOpen}
+        onToggleSidebar={() => setSidebarOpen(!sidebarOpen)}
+        canNavigateBack={canNavigateBack}
+        canNavigateForward={canNavigateForward}
+        onNavigateBack={() => navigateHistory(-1)}
+        onNavigateForward={() => navigateHistory(1)}
+        t={t}
+      />
       <div
         data-testid="sidebar-shell"
         data-state={sidebarOpen ? 'open' : 'closed'}
-        className="sidebar-shell absolute inset-y-0 left-0 z-10"
+        className="sidebar-shell absolute bottom-0 left-0 top-[var(--app-topbar-height)] z-10"
         aria-hidden={!sidebarOpen}
       >
         <Sidebar />
@@ -139,68 +206,43 @@ export function AppShell() {
       <main
         id="content-area"
         data-sidebar-state={sidebarOpen ? 'open' : 'closed'}
-        className="absolute inset-y-0 right-0 z-20 flex flex-col overflow-hidden bg-[var(--color-surface)] transition-[left] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
+        className="app-content-card absolute bottom-0 right-0 top-[var(--app-topbar-height)] z-20 flex flex-col overflow-hidden rounded-tl-[18px] transition-[left] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
         style={{ left: sidebarOpen ? 'var(--sidebar-width)' : '0px' }}
       >
         <div
           data-tauri-drag-region
-          className="relative h-[34px] flex-shrink-0 bg-[var(--color-surface)] select-none"
-        >
-          <div className="absolute inset-0 flex items-center justify-center" data-tauri-drag-region>
-            <ModeSelector />
-          </div>
-          {isTauri && !isMac && <WindowControls />}
-        </div>
-        <div
-          data-tauri-drag-region
-          className="relative h-[40px] flex items-center justify-center flex-shrink-0 border-t border-[var(--color-border)]/20 bg-[var(--color-surface)]/70 backdrop-blur-sm select-none"
+          className="relative h-[40px] flex items-center justify-center flex-shrink-0 bg-[var(--color-surface)] select-none"
         >
           {!sidebarOpen && (
-            <div className="absolute left-2 top-1/2 -translate-y-1/2 flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => setSidebarOpen(true)}
-                aria-label={t('sidebar.expand')}
-                title={t('sidebar.expand')}
-                className="flex h-7 w-7 items-center justify-center rounded-md text-[var(--color-text-tertiary)] transition-colors hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text-primary)]"
-              >
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <rect x="3" y="4" width="18" height="16" rx="2" />
-                  <line x1="9" y1="4" x2="9" y2="20" />
-                </svg>
-              </button>
-              <button
-                type="button"
+            <div className="absolute left-2 top-1/2 -translate-y-1/2 flex items-center">
+              <HeaderIconButton
+                icon={<SquarePen size={16} strokeWidth={1.9} />}
+                active={false}
+                label={t('sidebar.newSession')}
                 onClick={handleNewSession}
-                aria-label={t('sidebar.newSession')}
-                title={t('sidebar.newSession')}
-                className="flex h-7 w-7 items-center justify-center rounded-md text-[var(--color-text-tertiary)] transition-colors hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text-primary)]"
-              >
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
-                  <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
-                </svg>
-              </button>
+              />
             </div>
           )}
           <div
             data-tauri-drag-region
             className="absolute top-0 flex h-full min-w-0 items-center"
             style={{
-              left: sidebarOpen ? 18 : 74,
+              left: sidebarOpen ? 18 : 48,
               right: topToolCount > 0 ? 18 + topToolCount * 36 : 16,
             }}
           >
-            <SessionHeaderTitle
-              title={activeSession?.title || activeTab?.title || ''}
-              workDir={isCodeSurface ? activeSession?.workDir : null}
-              onOpenFolder={() => {
-                if (!activeSession?.id || !activeSession.workDir) return
-                void revealProjectFolder(activeSession.id, activeSession.workDir, (message) => {
-                  addToast({ type: 'error', message })
-                })
-              }}
-            />
+            {!isSettingsSurface && (
+              <SessionHeaderTitle
+                title={activeSession?.title || activeTab?.title || ''}
+                workDir={isCodeSurface ? activeSession?.workDir : null}
+                onOpenFolder={() => {
+                  if (!activeSession?.id || !activeSession.workDir) return
+                  void revealProjectFolder(activeSession.id, activeSession.workDir, (message) => {
+                    addToast({ type: 'error', message })
+                  })
+                }}
+              />
+            )}
           </div>
           {topToolCount > 0 && (
             <div className="absolute right-4 top-0 flex h-full items-center gap-3">
@@ -240,6 +282,128 @@ export function AppShell() {
       <ToastContainer />
       <UpdateChecker />
     </div>
+  )
+}
+
+function hasValidNavigationTarget(stack: NavigationEntry[], tabs: Tab[]): boolean {
+  return stack.some((entry) => isValidNavigationTarget(entry, tabs))
+}
+
+function popValidNavigationTarget(stack: NavigationEntry[], tabs: Tab[]): NavigationEntry | undefined {
+  while (stack.length > 0) {
+    const entry = stack.pop() ?? null
+    if (isValidNavigationTarget(entry, tabs)) return entry
+  }
+  return undefined
+}
+
+function isValidNavigationTarget(entry: NavigationEntry, tabs: Tab[]): boolean {
+  return entry === null || tabs.some((tab) => tab.sessionId === entry)
+}
+
+function activateNavigationTarget(entry: NavigationEntry) {
+  if (entry === null) {
+    useTabStore.setState({ activeTabId: null })
+    useTabStore.getState().saveTabs()
+    useSessionStore.getState().setActiveSession(null)
+    useSessionStore.getState().setCurrentView('empty')
+    return
+  }
+
+  const tab = useTabStore.getState().tabs.find((item) => item.sessionId === entry)
+  if (!tab) return
+
+  useTabStore.getState().setActiveTab(entry)
+  if (tab.type === 'session') {
+    useSessionStore.getState().setActiveSession(entry)
+    useSessionStore.getState().setCurrentView('session')
+    useChatStore.getState().connectToSession(entry)
+    return
+  }
+
+  useSessionStore.getState().setActiveSession(null)
+  useSessionStore.getState().setCurrentView(tab.type)
+}
+
+function TopAppBar({
+  sidebarOpen,
+  onToggleSidebar,
+  canNavigateBack,
+  canNavigateForward,
+  onNavigateBack,
+  onNavigateForward,
+  t,
+}: {
+  sidebarOpen: boolean
+  onToggleSidebar: () => void
+  canNavigateBack: boolean
+  canNavigateForward: boolean
+  onNavigateBack: () => void
+  onNavigateForward: () => void
+  t: ReturnType<typeof useTranslation>
+}) {
+  return (
+    <div
+      data-tauri-drag-region
+      className="absolute inset-x-0 top-0 z-40 h-[var(--app-topbar-height)] select-none"
+      style={{ background: 'var(--color-surface-sidebar)' }}
+    >
+      <div className="relative flex h-full items-center justify-center" data-tauri-drag-region>
+        <div
+          className="absolute top-0 flex h-full items-center gap-1"
+          style={{ left: isTauri && isMac ? 78 : 10 }}
+        >
+          <TopBarIconButton
+            label={sidebarOpen ? t('sidebar.collapse') : t('sidebar.expand')}
+            onClick={onToggleSidebar}
+            icon={<PanelLeft size={16} strokeWidth={1.8} />}
+          />
+          <TopBarIconButton
+            label={t('titlebar.previousTab')}
+            onClick={onNavigateBack}
+            disabled={!canNavigateBack}
+            icon={<ArrowLeft size={17} strokeWidth={1.65} />}
+          />
+          <TopBarIconButton
+            label={t('titlebar.nextTab')}
+            onClick={onNavigateForward}
+            disabled={!canNavigateForward}
+            icon={<ArrowRight size={17} strokeWidth={1.65} />}
+          />
+        </div>
+        <ModeSelector />
+        {isTauri && !isMac && <WindowControls />}
+      </div>
+    </div>
+  )
+}
+
+function TopBarIconButton({
+  icon,
+  label,
+  onClick,
+  disabled = false,
+}: {
+  icon: ReactNode
+  label: string
+  onClick: () => void
+  disabled?: boolean
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      aria-label={label}
+      title={label}
+      className={`flex h-7 w-7 items-center justify-center rounded-md transition-colors ${
+        disabled
+          ? 'cursor-default text-[var(--color-text-tertiary)]/35'
+          : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text-primary)]'
+      }`}
+    >
+      {icon}
+    </button>
   )
 }
 

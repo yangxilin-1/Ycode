@@ -49,6 +49,7 @@ type UIStore = {
   activeWorkspacePanel: WorkspacePanel | null
   activeWorkspacePanels: WorkspacePanel[]
   terminalOpen: boolean
+  activeSettingsTab: SettingsTab
   pendingSettingsTab: SettingsTab | null
   activeModal: string | null
   toasts: Toast[]
@@ -64,6 +65,7 @@ type UIStore = {
   setWorkspacePanel: (panel: WorkspacePanel | null) => void
   toggleTerminal: () => void
   setTerminalOpen: (open: boolean) => void
+  setActiveSettingsTab: (tab: SettingsTab) => void
   setPendingSettingsTab: (tab: SettingsTab | null) => void
   openModal: (id: string) => void
   closeModal: () => void
@@ -80,6 +82,7 @@ export const useUIStore = create<UIStore>((set) => ({
   activeWorkspacePanel: null,
   activeWorkspacePanels: [],
   terminalOpen: false,
+  activeSettingsTab: 'general',
   pendingSettingsTab: null,
   activeModal: null,
   toasts: [],
@@ -137,7 +140,8 @@ export const useUIStore = create<UIStore>((set) => ({
   }),
   toggleTerminal: () => set((s) => ({ terminalOpen: !s.terminalOpen })),
   setTerminalOpen: (open) => set({ terminalOpen: open }),
-  setPendingSettingsTab: (tab) => set({ pendingSettingsTab: tab }),
+  setActiveSettingsTab: (tab) => set({ activeSettingsTab: tab }),
+  setPendingSettingsTab: (tab) => set(tab ? { pendingSettingsTab: tab, activeSettingsTab: tab } : { pendingSettingsTab: null }),
   openModal: (id) => set({ activeModal: id }),
   closeModal: () => set({ activeModal: null }),
 

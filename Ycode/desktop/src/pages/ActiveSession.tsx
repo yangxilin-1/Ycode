@@ -75,7 +75,7 @@ export function ActiveSession({ sessionId }: ActiveSessionProps = {}) {
   if (!currentSessionId) return null
 
   return (
-    <div className="relative flex h-full min-h-0 flex-col overflow-hidden bg-background text-on-surface">
+    <div className="relative flex h-full min-h-0 flex-col overflow-hidden bg-[var(--color-surface)] text-on-surface">
       {isMemberSession && (
         <div className="shrink-0 border-b border-[var(--color-border)] bg-[var(--color-surface-container)]">
           <div className="mx-auto max-w-[860px] flex items-center justify-between gap-4 px-8 py-2">

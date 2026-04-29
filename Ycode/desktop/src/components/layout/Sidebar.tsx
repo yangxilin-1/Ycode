@@ -1,20 +1,41 @@
 import { useEffect, useState, useCallback, useMemo, useRef } from 'react'
-import { Folder as FolderIcon } from 'lucide-react'
+import {
+  Folder as FolderIcon,
+  MessageCircle,
+  MousePointerClick,
+  ShieldCheck,
+  SlidersHorizontal,
+  Sparkles,
+  Settings2,
+  type LucideIcon,
+} from 'lucide-react'
 import { useSessionStore } from '../../stores/sessionStore'
-import { useUIStore } from '../../stores/uiStore'
+import { useUIStore, type SettingsTab } from '../../stores/uiStore'
 import { useModeStore } from '../../stores/modeStore'
-import { useTranslation } from '../../i18n'
+import { useTranslation, type TranslationKey } from '../../i18n'
 import type { SessionListItem } from '../../types/session'
 import { useTabStore, SETTINGS_TAB_ID, SCHEDULED_TAB_ID } from '../../stores/tabStore'
 import { useChatStore } from '../../stores/chatStore'
 import { useProjectStore, basenameOf } from '../../stores/projectStore'
 
 const isTauri = typeof window !== 'undefined' && ('__TAURI_INTERNALS__' in window || '__TAURI__' in window)
-const isWindows = typeof navigator !== 'undefined' && /Win/.test(navigator.platform)
 
 type TimeGroup = 'today' | 'yesterday' | 'last7days' | 'last30days' | 'older'
 
 const TIME_GROUP_ORDER: TimeGroup[] = ['today', 'yesterday', 'last7days', 'last30days', 'older']
+
+const SETTINGS_NAV_ITEMS: Array<{
+  tab: SettingsTab
+  labelKey: TranslationKey
+  icon: LucideIcon
+}> = [
+  { tab: 'general', labelKey: 'settings.tab.general', icon: Settings2 },
+  { tab: 'permissions', labelKey: 'settings.tab.permissions', icon: ShieldCheck },
+  { tab: 'providers', labelKey: 'settings.tab.providers', icon: SlidersHorizontal },
+  { tab: 'computerUse', labelKey: 'settings.tab.computerUse', icon: MousePointerClick },
+  { tab: 'adapters', labelKey: 'settings.tab.adapters', icon: MessageCircle },
+  { tab: 'skills', labelKey: 'settings.tab.skills', icon: Sparkles },
+]
 
 export function Sidebar() {
   const sessions = useSessionStore((s) => s.sessions)
@@ -24,7 +45,8 @@ export function Sidebar() {
   const deleteSession = useSessionStore((s) => s.deleteSession)
   const renameSession = useSessionStore((s) => s.renameSession)
   const sidebarOpen = useUIStore((s) => s.sidebarOpen)
-  const toggleSidebar = useUIStore((s) => s.toggleSidebar)
+  const activeSettingsTab = useUIStore((s) => s.activeSettingsTab)
+  const setActiveSettingsTab = useUIStore((s) => s.setActiveSettingsTab)
   const activeTabId = useTabStore((s) => s.activeTabId)
   const closeTab = useTabStore((s) => s.closeTab)
   const disconnectSession = useChatStore((s) => s.disconnectSession)
@@ -153,11 +175,16 @@ export function Sidebar() {
   const t = useTranslation()
 
   const handleOpenSession = useCallback((session: SessionListItem) => {
+    if ((session.mode ?? 'code') === 'code') {
+      setSelectedWorkDir(session.workDir ?? null)
+    } else {
+      setSelectedWorkDir(null)
+    }
     useTabStore.getState().openTab(session.id, session.title)
     useSessionStore.getState().setActiveSession(session.id)
     useSessionStore.getState().setCurrentView('session')
     useChatStore.getState().connectToSession(session.id)
-  }, [])
+  }, [setSelectedWorkDir])
 
   const renderSessionRow = useCallback((session: SessionListItem) => (
     <div key={session.id} className="relative">
@@ -230,44 +257,63 @@ export function Sidebar() {
     last30days: t('sidebar.timeGroup.last30days'),
     older: t('sidebar.timeGroup.older'),
   }
+  const isSettingsView = activeTabId === SETTINGS_TAB_ID
+
+  if (isSettingsView) {
+    return (
+      <aside
+        onMouseDown={handleSidebarDrag}
+        className="sidebar-panel relative h-full flex flex-col select-none"
+        style={{ background: 'var(--color-surface-sidebar)' }}
+        data-state={sidebarOpen ? 'open' : 'closed'}
+        aria-label="Settings"
+      >
+        <div className={`px-2 pb-3 pt-3 ${sidebarOpen ? 'space-y-1' : 'flex flex-col items-center gap-2'}`}>
+          {SETTINGS_NAV_ITEMS.map((item) => {
+            const Icon = item.icon
+            const label = t(item.labelKey)
+            return (
+              <SettingsNavButton
+                key={item.tab}
+                active={activeSettingsTab === item.tab}
+                collapsed={!sidebarOpen}
+                label={label}
+                onClick={() => setActiveSettingsTab(item.tab)}
+                icon={<Icon size={18} strokeWidth={1.9} />}
+              />
+            )
+          })}
+        </div>
+        <div className="flex-1" aria-hidden="true" />
+      </aside>
+    )
+  }
 
   return (
     <aside
       onMouseDown={handleSidebarDrag}
-      className="sidebar-panel relative h-full flex flex-col border-r border-[var(--color-border)] select-none"
+      className="sidebar-panel relative h-full flex flex-col select-none"
       style={{ background: 'var(--color-surface-sidebar)' }}
       data-state={sidebarOpen ? 'open' : 'closed'}
       aria-label="Sidebar"
     >
-      <div className={`px-3 pb-2 ${isTauri && !isWindows ? 'pt-[44px]' : 'pt-3'}`}>
-        <div className="flex items-center justify-start">
-          <button
-            type="button"
-            onClick={toggleSidebar}
-            data-testid={sidebarOpen ? 'sidebar-collapse-button' : 'sidebar-expand-button'}
-            className="flex h-7 w-7 items-center justify-center rounded-md text-[var(--color-text-tertiary)] transition-colors hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text-primary)]"
-            aria-label={sidebarOpen ? t('sidebar.collapse') : t('sidebar.expand')}
-            title={sidebarOpen ? t('sidebar.collapse') : t('sidebar.expand')}
-          >
-            <SidebarPanelIcon />
-          </button>
-        </div>
-      </div>
-
-      <div className={`px-3 pb-3 flex flex-col ${sidebarOpen ? 'gap-0.5' : 'items-center gap-2'}`}>
+      <div className={`px-3 pb-3 pt-3 flex flex-col ${sidebarOpen ? 'gap-0.5' : 'items-center gap-2'}`}>
         <NavItem
           active={false}
           collapsed={!sidebarOpen}
           label={t('sidebar.newSession')}
           onClick={() => {
-            // 不预创建 session，仅切回空状态页
+            if (currentMode === 'code') {
+              const activeSession = sessions.find((session) => session.id === activeTabId)
+              if (activeSession?.workDir) {
+                setSelectedWorkDir(activeSession.workDir)
+              }
+            } else {
+              setSelectedWorkDir(null)
+            }
             useSessionStore.getState().setActiveSession(null)
             useSessionStore.getState().setCurrentView('empty')
             useTabStore.setState({ activeTabId: null })
-            // Chat 模式不带 workDir；Code 模式清空选中的项目让用户自由选择
-            if (currentMode === 'chat') {
-              setSelectedWorkDir(null)
-            }
           }}
           icon={<PlusIcon />}
         >
@@ -440,7 +486,7 @@ export function Sidebar() {
         <div className="flex-1" aria-hidden="true" />
       )}
 
-      <div className={`border-t border-[var(--color-border)] p-3 ${sidebarOpen ? '' : 'flex justify-center'}`}>
+      <div className={`p-3 ${sidebarOpen ? '' : 'flex justify-center'}`}>
         <NavItem
           active={activeTabId === SETTINGS_TAB_ID}
           collapsed={!sidebarOpen}
@@ -571,6 +617,44 @@ function NavItem({
   )
 }
 
+function SettingsNavButton({
+  active,
+  collapsed,
+  label,
+  onClick,
+  icon,
+}: {
+  active: boolean
+  collapsed: boolean
+  label: string
+  onClick: () => void
+  icon: React.ReactNode
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={label}
+      title={collapsed ? label : undefined}
+      className={`
+        flex h-9 items-center rounded-[10px] text-sm transition-colors
+        ${collapsed ? 'w-10 justify-center px-0' : 'w-full gap-2.5 px-3 text-left'}
+        ${active
+          ? 'bg-[var(--color-surface-selected)] font-medium text-[var(--color-text-primary)]'
+          : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text-primary)]'
+        }
+      `}
+    >
+      <span className="flex h-5 w-5 flex-shrink-0 items-center justify-center">
+        {icon}
+      </span>
+      <span className={`sidebar-copy ${collapsed ? 'sidebar-copy--hidden' : 'sidebar-copy--visible'}`}>
+        {label}
+      </span>
+    </button>
+  )
+}
+
 function formatRelativeTime(dateStr: string): string {
   const diff = Date.now() - new Date(dateStr).getTime()
   const min = Math.floor(diff / 60000)
@@ -581,15 +665,6 @@ function formatRelativeTime(dateStr: string): string {
   const day = Math.floor(hr / 24)
   if (day < 30) return `${day}d`
   return `${Math.floor(day / 30)}mo`
-}
-
-function SidebarPanelIcon() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <rect x="3" y="4" width="18" height="16" rx="2" />
-      <line x1="9" y1="4" x2="9" y2="20" />
-    </svg>
-  )
 }
 
 function MoreDotsIcon() {

@@ -40,6 +40,8 @@ export const zh: Record<TranslationKey, string> = {
   'titlebar.code': '代码',
   'titlebar.terminal': '终端',
   'titlebar.history': '历史',
+  'titlebar.previousTab': '上一个标签',
+  'titlebar.nextTab': '下一个标签',
 
   // ─── Status Bar ──────────────────────────────────────
   'status.connected': '已连接',

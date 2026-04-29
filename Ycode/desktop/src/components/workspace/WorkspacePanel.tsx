@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import {
   Circle,
   CircleCheck,
+  ChevronDown,
   ClipboardCheck,
-  FileSearch,
   History,
   ListTree,
   Maximize2,
@@ -23,14 +23,17 @@ import { useChatStore } from '../../stores/chatStore'
 import { useDesktopTaskStore } from '../../stores/desktopTaskStore'
 import type { WorkspacePanel as WorkspacePanelKind } from '../../stores/uiStore'
 import type { ToolResultMetadata, UIMessage } from '../../types/chat'
-import { FileLineIcon, FolderLineIcon, PreviewLineIcon } from '../shared/LineIcons'
-import { WorkspaceFileTree } from './WorkspaceFileTree'
+import { FolderLineIcon, PreviewLineIcon } from '../shared/LineIcons'
+import { WorkspaceFileIcon, WorkspaceFileTree } from './WorkspaceFileTree'
 
 type Props = {
   sessionId: string
   panel: WorkspacePanelKind
   selectedFile: string | null
+  selectedReviewFile: string | null
   onSelectFile: (path: string) => void
+  onSelectReviewFile: (path: string) => void
+  onClearSelectedFile?: () => void
   onClose: () => void
 }
 
@@ -80,7 +83,10 @@ export function WorkspacePanel({
   sessionId,
   panel,
   selectedFile,
+  selectedReviewFile,
   onSelectFile,
+  onSelectReviewFile,
+  onClearSelectedFile,
   onClose,
 }: Props) {
   const messages = useChatStore((s) => s.sessions[sessionId]?.messages ?? [])
@@ -135,9 +141,11 @@ export function WorkspacePanel({
           <FilesPanel
             sessionId={sessionId}
             selectedFile={selectedFile}
+            selectedReviewFile={selectedReviewFile}
             changedFiles={changedFiles}
             changesState={workspaceChanges}
             onSelectFile={onSelectFile}
+            onSelectReviewFile={onSelectReviewFile}
           />
         ) : panel === 'timeline' ? (
           <TimelinePanel
@@ -149,10 +157,13 @@ export function WorkspacePanel({
           <PreviewPanel
             sessionId={sessionId}
             selectedFile={selectedFile}
+            selectedReviewFile={selectedReviewFile}
             changedFiles={changedFiles}
             changesState={workspaceChanges}
             conversationPatches={conversationPatches}
             onSelectFile={onSelectFile}
+            onSelectReviewFile={onSelectReviewFile}
+            onClearSelectedFile={onClearSelectedFile}
           />
         )}
       </div>
@@ -163,15 +174,19 @@ export function WorkspacePanel({
 function FilesPanel({
   sessionId,
   selectedFile,
+  selectedReviewFile,
   changedFiles,
   changesState,
   onSelectFile,
+  onSelectReviewFile,
 }: {
   sessionId: string
   selectedFile: string | null
+  selectedReviewFile: string | null
   changedFiles: DisplayChangeFile[]
   changesState: WorkspaceChangeState
   onSelectFile: (path: string) => void
+  onSelectReviewFile: (path: string) => void
 }) {
   const [view, setView] = useState<'changed' | 'all'>(changedFiles.length > 0 ? 'changed' : 'all')
 
@@ -203,10 +218,10 @@ function FilesPanel({
         {view === 'changed' && changedFiles.length > 0 ? (
           <ChangedFilesList
             files={changedFiles}
-            selectedPath={selectedFile}
+            selectedPath={selectedReviewFile}
             loading={changesState.loading}
             error={changesState.error}
-            onSelectFile={onSelectFile}
+            onSelectFile={onSelectReviewFile}
             onRefresh={changesState.refresh}
           />
         ) : (
@@ -224,29 +239,54 @@ function FilesPanel({
 function PreviewPanel({
   sessionId,
   selectedFile,
+  selectedReviewFile,
   changedFiles,
   changesState,
   conversationPatches,
   onSelectFile,
+  onSelectReviewFile,
+  onClearSelectedFile,
 }: {
   sessionId: string
   selectedFile: string | null
+  selectedReviewFile: string | null
   changedFiles: DisplayChangeFile[]
   changesState: WorkspaceChangeState
   conversationPatches: Map<string, string>
   onSelectFile: (path: string) => void
+  onSelectReviewFile: (path: string) => void
+  onClearSelectedFile?: () => void
 }) {
   const [activeTab, setActiveTab] = useState<'review' | 'overview' | 'file'>(
     changedFiles.length > 0 ? 'review' : 'overview',
   )
 
   useEffect(() => {
-    setActiveTab(changedFiles.length > 0 ? 'review' : 'overview')
-  }, [sessionId, changedFiles.length])
+    if (!selectedFile) {
+      setActiveTab(changedFiles.length > 0 ? 'review' : 'overview')
+    }
+  }, [sessionId, changedFiles.length, selectedFile])
 
   useEffect(() => {
     if (selectedFile) setActiveTab('file')
   }, [selectedFile])
+
+  useEffect(() => {
+    if (selectedReviewFile && changedFiles.some((file) => file.path === selectedReviewFile)) {
+      setActiveTab('review')
+    }
+  }, [changedFiles, selectedReviewFile])
+
+  useEffect(() => {
+    if (!selectedFile && activeTab === 'file') {
+      setActiveTab(changedFiles.length > 0 ? 'review' : 'overview')
+    }
+  }, [activeTab, changedFiles.length, selectedFile])
+
+  const closeSelectedFile = () => {
+    onClearSelectedFile?.()
+    setActiveTab(changedFiles.length > 0 ? 'review' : 'overview')
+  }
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -260,7 +300,13 @@ function PreviewPanel({
           概览
         </PanelTab>
         {selectedFile && (
-          <PanelTab active={activeTab === 'file'} onClick={() => setActiveTab('file')} icon={<FileSearch size={15} />}>
+          <PanelTab
+            active={activeTab === 'file'}
+            onClick={() => setActiveTab('file')}
+            onClose={closeSelectedFile}
+            closeLabel="关闭预览文件"
+            icon={<WorkspaceFileIcon path={selectedFile} size={15} />}
+          >
             {selectedFile.split('/').pop()}
           </PanelTab>
         )}
@@ -277,6 +323,8 @@ function PreviewPanel({
             changedFiles={changedFiles}
             changesState={changesState}
             conversationPatches={conversationPatches}
+            selectedPath={selectedReviewFile}
+            onSelectReviewFile={onSelectReviewFile}
             onSelectFile={onSelectFile}
           />
         ) : activeTab === 'overview' ? (
@@ -290,18 +338,6 @@ function PreviewPanel({
         )}
       </div>
 
-      {activeTab === 'overview' && (
-        <div className="shrink-0 border-t border-[var(--color-border)]/50 p-3">
-          <div className="mb-2 text-[12px] font-medium text-[var(--color-text-secondary)]">快速打开</div>
-          <div className="max-h-[210px] overflow-y-auto">
-            <WorkspaceFileTree
-              sessionId={sessionId}
-              selectedPath={selectedFile}
-              onSelectFile={onSelectFile}
-            />
-          </div>
-        </div>
-      )}
     </div>
   )
 }
@@ -380,7 +416,7 @@ function TimelinePanel({
                         className="flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-[12px] text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text-primary)]"
                         title={file.path}
                       >
-                        <span className="shrink-0 text-[var(--color-text-tertiary)]"><FileLineIcon size={15} /></span>
+                        <WorkspaceFileIcon path={file.path} size={15} />
                         <span className="min-w-0 flex-1 truncate">{file.path}</span>
                         <span className="shrink-0 rounded px-1 text-[10px] text-[var(--color-text-tertiary)]">{operationLabel(file.operation)}</span>
                         {(file.additions > 0 || file.deletions > 0) && (
@@ -406,25 +442,33 @@ function ReviewContent({
   changedFiles,
   changesState,
   conversationPatches,
+  selectedPath,
+  onSelectReviewFile,
   onSelectFile,
 }: {
   sessionId: string
   changedFiles: DisplayChangeFile[]
   changesState: WorkspaceChangeState
   conversationPatches: Map<string, string>
+  selectedPath: string | null
+  onSelectReviewFile: (path: string) => void
   onSelectFile: (path: string) => void
 }) {
-  const [activePath, setActivePath] = useState<string | null>(changedFiles[0]?.path ?? null)
+  const [activePath, setActivePath] = useState<string | null>(selectedPath ?? changedFiles[0]?.path ?? null)
 
   useEffect(() => {
     if (changedFiles.length === 0) {
       setActivePath(null)
       return
     }
+    if (selectedPath && changedFiles.some((file) => file.path === selectedPath)) {
+      setActivePath(selectedPath)
+      return
+    }
     if (!activePath || !changedFiles.some((file) => file.path === activePath)) {
       setActivePath(changedFiles[0]?.path ?? null)
     }
-  }, [activePath, changedFiles])
+  }, [activePath, changedFiles, selectedPath])
 
   if (changesState.loading && changedFiles.length === 0) {
     return <PanelHint text="正在读取工作区修改..." />
@@ -466,7 +510,10 @@ function ReviewContent({
             files={changedFiles}
             selectedPath={activeFile?.path ?? null}
             compact
-            onSelectFile={(path) => setActivePath(path)}
+            onSelectFile={(path) => {
+              setActivePath(path)
+              onSelectReviewFile(path)
+            }}
             onOpenFile={onSelectFile}
           />
         </div>
@@ -531,7 +578,7 @@ function ChangedFilesList({
           }`}
           title={file.path}
         >
-          <span className="shrink-0 text-[var(--color-text-tertiary)]"><FileLineIcon size={17} /></span>
+          <WorkspaceFileIcon path={file.path} size={17} />
           <span className="min-w-0 flex-1 truncate">{file.path}</span>
           <ChangeBadge status={file.status} />
           {(file.additions > 0 || file.deletions > 0) && (
@@ -551,27 +598,49 @@ function ChangedFilesList({
 function PanelTab({
   active,
   onClick,
+  onClose,
+  closeLabel,
   icon,
   children,
 }: {
   active: boolean
   onClick: () => void
+  onClose?: () => void
+  closeLabel?: string
   icon: ReactNode
   children: ReactNode
 }) {
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={`inline-flex h-8 min-w-0 items-center gap-1.5 rounded-md px-2 text-[12px] transition-colors ${
+    <div
+      className={`group inline-flex h-8 min-w-0 max-w-[170px] items-center overflow-hidden rounded-md text-[12px] transition-colors ${
         active
-          ? 'bg-[var(--color-surface-selected)] text-[var(--color-text-primary)]'
+          ? 'bg-[var(--color-surface-selected)] text-[var(--color-text-primary)] shadow-sm ring-1 ring-[var(--color-border)]'
           : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text-primary)]'
       }`}
     >
-      <span className="shrink-0">{icon}</span>
-      <span className="truncate">{children}</span>
-    </button>
+      <button
+        type="button"
+        onClick={onClick}
+        className="inline-flex h-full min-w-0 flex-1 items-center gap-1.5 px-2 text-left"
+      >
+        <span className="shrink-0">{icon}</span>
+        <span className="truncate">{children}</span>
+      </button>
+      {onClose && (
+        <button
+          type="button"
+          onClick={(event) => {
+            event.stopPropagation()
+            onClose()
+          }}
+          className="mr-1 flex h-5 w-5 shrink-0 items-center justify-center rounded text-[var(--color-text-tertiary)] opacity-0 transition-opacity hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text-primary)] focus:opacity-100 group-hover:opacity-100"
+          aria-label={closeLabel ?? '关闭'}
+          title={closeLabel ?? '关闭'}
+        >
+          <X size={13} strokeWidth={2.2} />
+        </button>
+      )}
+    </div>
   )
 }
 
@@ -654,7 +723,7 @@ function OverviewContent({ sessionId, onSelectFile }: { sessionId: string; onSel
                 className="flex w-full items-center gap-2 rounded-md px-1 py-1.5 text-left text-[13px] text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text-primary)]"
                 title={file}
               >
-                <span className="text-[var(--color-text-tertiary)]"><FileLineIcon size={17} /></span>
+                <WorkspaceFileIcon path={file} size={17} />
                 <span className="min-w-0 flex-1 truncate">{file}</span>
               </button>
             ))}
@@ -805,7 +874,7 @@ function ReviewDiff({
           {error}
         </div>
       )}
-      <DiffCodePreview code={diff} />
+      <DiffCodePreview code={diff} path={path} />
     </div>
   )
 }
@@ -858,38 +927,108 @@ function CodePreview({ code, language }: { code: string; language: string }) {
   )
 }
 
-function DiffCodePreview({ code }: { code: string }) {
-  const lines = code.split('\n')
+type DiffLineType = 'add' | 'remove' | 'meta' | 'normal'
+
+type DiffPreviewLine = {
+  raw: string
+  code: string
+  marker: string
+  type: DiffLineType
+  displayNumber?: number
+}
+
+type DiffRenderRow =
+  | { kind: 'line'; index: number; line: DiffPreviewLine }
+  | { kind: 'collapse'; key: string; count: number }
+
+const DIFF_CONTEXT_COLLAPSE_THRESHOLD = 8
+const DIFF_CONTEXT_EDGE_LINES = 3
+
+function DiffCodePreview({ code, path }: { code: string; path?: string }) {
+  const lines = useMemo(() => parseDiffPreviewLines(code), [code])
+  const language = normalizeHighlightLanguage(inferLanguageFromPath(path || inferPathFromDiff(code)))
+  const highlightCode = lines.map((line) => line.code || ' ').join('\n') || ' '
+  const [expandedContext, setExpandedContext] = useState<Set<string>>(() => new Set())
+  const rows = useMemo(
+    () => buildDiffRenderRows(lines, expandedContext),
+    [expandedContext, lines],
+  )
+
+  useEffect(() => {
+    setExpandedContext(new Set())
+  }, [code])
+
+  if (rows.length === 0) {
+    return <PanelHint text="这个 diff 只包含文件元信息，没有可显示的代码修改。" />
+  }
+
   return (
-    <pre className="m-0 min-w-full py-3 font-[var(--font-mono)] text-[12px] leading-5 text-[var(--color-text-primary)]">
-      {lines.map((line, index) => {
-        const type = getDiffLineType(line)
-        return (
-          <div
-            key={index}
-            className={`grid grid-cols-[38px_22px_minmax(0,1fr)] gap-2 px-3 ${
-              type === 'add'
-                ? 'bg-[var(--color-diff-added-bg)]'
-                : type === 'remove'
-                  ? 'bg-[var(--color-diff-removed-bg)]'
-                  : ''
-            }`}
-          >
-            <span className="select-none text-right text-[var(--color-text-tertiary)]">{index + 1}</span>
-            <span className={`select-none ${
-              type === 'add'
-                ? 'text-[var(--color-diff-added-text)]'
-                : type === 'remove'
-                  ? 'text-[var(--color-diff-removed-text)]'
-                  : 'text-[var(--color-text-tertiary)]'
-            }`}>
-              {line.startsWith('+') || line.startsWith('-') ? line[0] : ' '}
-            </span>
-            <code className="min-w-0 whitespace-pre-wrap break-words">{line || ' '}</code>
-          </div>
-        )
-      })}
-    </pre>
+    <Highlight theme={workspaceSyntaxTheme} code={highlightCode} language={language}>
+      {({ tokens, getTokenProps }) => (
+        <pre className="m-0 min-w-full bg-[var(--color-code-bg)] py-3 font-[var(--font-mono)] text-[12px] leading-5 text-[var(--color-code-fg)]">
+          {rows.map((row) => {
+            if (row.kind === 'collapse') {
+              return (
+                <div
+                  key={`collapse-${row.key}`}
+                  className="grid grid-cols-[38px_22px_minmax(0,1fr)] gap-2 px-3 py-1"
+                  style={{
+                    background: 'var(--color-diff-highlight-bg)',
+                    boxShadow: 'inset 3px 0 0 var(--color-diff-highlight-gutter)',
+                  }}
+                >
+                  <span />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setExpandedContext((value) => {
+                        const next = new Set(value)
+                        next.add(row.key)
+                        return next
+                      })
+                    }}
+                    className="col-span-2 flex h-7 items-center gap-2 rounded-md px-2 text-[12px] text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text-primary)]"
+                    aria-label={`展开 ${row.count} 行未修改内容`}
+                    title={`展开 ${row.count} 行未修改内容`}
+                  >
+                    <ChevronDown size={13} strokeWidth={2} />
+                    <span>{row.count} 行未修改</span>
+                  </button>
+                </div>
+              )
+            }
+
+            const { index, line } = row
+            const tokenLine = tokens[index] ?? []
+            return (
+              <div
+                key={index}
+                className={`grid grid-cols-[38px_22px_minmax(0,1fr)] gap-2 px-3 ${
+                  line.type === 'meta' ? 'text-[var(--color-diff-title-color)]' : ''
+                }`}
+                style={getDiffLineStyle(line.type)}
+              >
+                <span className="select-none text-right text-[var(--color-text-tertiary)]">
+                  {line.displayNumber ?? ''}
+                </span>
+                <span className={`select-none font-semibold ${getDiffMarkerClass(line.type)}`}>
+                  {line.marker || ' '}
+                </span>
+                <code className="min-w-0 whitespace-pre-wrap break-words">
+                  {line.type === 'meta'
+                    ? line.raw || ' '
+                    : tokenLine.length > 0
+                      ? tokenLine.map((token, key) => (
+                          <span key={key} {...getTokenProps({ token })} />
+                        ))
+                      : line.code || ' '}
+                </code>
+              </div>
+            )
+          })}
+        </pre>
+      )}
+    </Highlight>
   )
 }
 
@@ -935,11 +1074,158 @@ function formatStats(file: WorkspaceChangeFile): string {
   return [additions, deletions].filter(Boolean).join(' ')
 }
 
-function getDiffLineType(line: string): 'add' | 'remove' | 'meta' | 'normal' {
-  if (line.startsWith('+++') || line.startsWith('---') || line.startsWith('@@')) return 'meta'
+function parseDiffPreviewLines(diff: string): DiffPreviewLine[] {
+  const rawLines = diff.split('\n')
+  let oldLine: number | null = null
+  let newLine: number | null = null
+
+  return rawLines.map((raw, index) => {
+    const type = getDiffLineType(raw)
+    const marker = type === 'add' ? '+' : type === 'remove' ? '-' : ''
+    const code = shouldStripDiffMarker(raw, type) ? raw.slice(1) : raw
+    const isTrailingSplitLine = raw === '' && index === rawLines.length - 1
+
+    if (raw.startsWith('@@')) {
+      const hunk = raw.match(/^@@\s+-(\d+)(?:,\d+)?\s+\+(\d+)(?:,\d+)?\s+@@/)
+      oldLine = hunk ? Number(hunk[1]) : null
+      newLine = hunk ? Number(hunk[2]) : null
+      return { raw, code, marker, type }
+    }
+
+    if (isTrailingSplitLine) {
+      return { raw, code, marker, type }
+    }
+
+    if (type === 'add') {
+      const displayNumber = newLine ?? undefined
+      if (newLine !== null) newLine += 1
+      return { raw, code, marker, type, displayNumber }
+    }
+
+    if (type === 'remove') {
+      const displayNumber = oldLine ?? undefined
+      if (oldLine !== null) oldLine += 1
+      return { raw, code, marker, type, displayNumber }
+    }
+
+    if (type === 'normal') {
+      const displayNumber = newLine ?? oldLine ?? undefined
+      if (oldLine !== null) oldLine += 1
+      if (newLine !== null) newLine += 1
+      return { raw, code, marker, type, displayNumber }
+    }
+
+    return { raw, code, marker, type }
+  })
+}
+
+function buildDiffRenderRows(lines: DiffPreviewLine[], expandedContext: Set<string>): DiffRenderRow[] {
+  const rows: DiffRenderRow[] = []
+
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index]
+    if (!line) continue
+    if (line.type === 'meta') continue
+    if (line.type !== 'normal') {
+      rows.push({ kind: 'line', index, line })
+      continue
+    }
+
+    let end = index
+    while (end < lines.length && lines[end]?.type === 'normal') end += 1
+
+    const count = end - index
+    const key = `${index}:${end}`
+    if (count > DIFF_CONTEXT_COLLAPSE_THRESHOLD && !expandedContext.has(key)) {
+      const visibleHeadEnd = index + DIFF_CONTEXT_EDGE_LINES
+      const visibleTailStart = end - DIFF_CONTEXT_EDGE_LINES
+
+      for (let current = index; current < visibleHeadEnd; current += 1) {
+        rows.push({ kind: 'line', index: current, line: lines[current]! })
+      }
+      rows.push({ kind: 'collapse', key, count: visibleTailStart - visibleHeadEnd })
+      for (let current = visibleTailStart; current < end; current += 1) {
+        rows.push({ kind: 'line', index: current, line: lines[current]! })
+      }
+    } else {
+      for (let current = index; current < end; current += 1) {
+        rows.push({ kind: 'line', index: current, line: lines[current]! })
+      }
+    }
+
+    index = end - 1
+  }
+
+  return rows
+}
+
+function shouldStripDiffMarker(line: string, type: DiffLineType): boolean {
+  return type === 'add' || type === 'remove' || (type === 'normal' && line.startsWith(' '))
+}
+
+function getDiffLineType(line: string): DiffLineType {
+  if (
+    line.startsWith('diff --git') ||
+    line.startsWith('index ') ||
+    line.startsWith('new file mode') ||
+    line.startsWith('deleted file mode') ||
+    line.startsWith('similarity index') ||
+    line.startsWith('rename from ') ||
+    line.startsWith('rename to ') ||
+    line.startsWith('Binary files ') ||
+    line.startsWith('GIT binary patch') ||
+    line.startsWith('+++') ||
+    line.startsWith('---') ||
+    line.startsWith('@@') ||
+    line.startsWith('\\')
+  ) {
+    return 'meta'
+  }
   if (line.startsWith('+')) return 'add'
   if (line.startsWith('-')) return 'remove'
   return 'normal'
+}
+
+function getDiffLineStyle(type: DiffLineType): CSSProperties | undefined {
+  if (type === 'add') {
+    return {
+      background: 'linear-gradient(90deg, var(--color-diff-added-gutter), var(--color-diff-added-bg))',
+      boxShadow: 'inset 3px 0 0 var(--color-diff-added-text)',
+    }
+  }
+  if (type === 'remove') {
+    return {
+      background: 'linear-gradient(90deg, var(--color-diff-removed-gutter), var(--color-diff-removed-bg))',
+      boxShadow: 'inset 3px 0 0 var(--color-diff-removed-text)',
+    }
+  }
+  if (type === 'meta') {
+    return {
+      background: 'var(--color-diff-title-bg)',
+      boxShadow: 'inset 3px 0 0 var(--color-diff-title-border)',
+    }
+  }
+  return undefined
+}
+
+function getDiffMarkerClass(type: DiffLineType): string {
+  if (type === 'add') return 'text-[var(--color-diff-added-text)]'
+  if (type === 'remove') return 'text-[var(--color-diff-removed-text)]'
+  return 'text-[var(--color-text-tertiary)]'
+}
+
+function inferPathFromDiff(diff: string): string {
+  for (const line of diff.split('\n')) {
+    if ((line.startsWith('+++ ') || line.startsWith('--- ')) && !line.includes('/dev/null')) {
+      return line.replace(/^(?:\+\+\+|---)\s+/, '').replace(/^[ab]\//, '').trim()
+    }
+    if (line.startsWith('diff --git ')) {
+      const parts = line.split(/\s+/)
+      const candidate = parts[3] || parts[2] || ''
+      return candidate.replace(/^[ab]\//, '').trim()
+    }
+  }
+  return ''
 }
 
 function inferLanguageFromPath(filePath: string): string {
