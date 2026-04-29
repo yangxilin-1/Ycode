@@ -62,16 +62,16 @@ export function ModelSelector({ value, onChange }: Props = {}) {
         onClick={() => setOpen(!open)}
         className="flex items-center gap-1.5 px-2.5 py-1.5 bg-[var(--color-surface-container-low)] hover:bg-[var(--color-surface-hover)] rounded-full text-xs font-medium text-[var(--color-text-secondary)] transition-colors"
       >
-        <span className="material-symbols-outlined text-[14px] text-[var(--color-brand)]">auto_awesome</span>
+        <span className="material-symbols-outlined text-[15px] text-[var(--color-brand)] font-light">auto_awesome</span>
         <span>{selectedModel?.name ?? t('model.selectModel')}</span>
-        <span className="material-symbols-outlined text-[12px]">expand_more</span>
+        <span className="material-symbols-outlined text-[13px] font-light">expand_more</span>
       </button>
 
       {open && (
         <div className="absolute right-0 bottom-full mb-2 w-[340px] rounded-xl bg-[var(--color-surface-container-lowest)] border border-[var(--color-border)] shadow-[var(--shadow-dropdown)] z-50">
           {/* Models */}
           <div className="p-3">
-            <div className="text-[10px] font-bold uppercase tracking-widest text-[var(--color-outline)] mb-2 px-1">
+            <div className="text-[10px] font-bold uppercase tracking-widest text-[var(--color-text-tertiary)] mb-2 px-1">
               {t('model.configuration')}
             </div>
             <div className="space-y-1">
@@ -100,7 +100,7 @@ export function ModelSelector({ value, onChange }: Props = {}) {
                     <div className={`w-4 h-4 rounded-full border-2 flex items-center justify-center flex-shrink-0 ${
                       isSelected
                         ? 'border-[var(--color-brand)]'
-                        : 'border-[var(--color-outline)]'
+                        : 'border-[var(--color-text-tertiary)]'
                     }`}>
                       {isSelected && (
                         <div className="w-2 h-2 rounded-full bg-[var(--color-brand)]" />
@@ -125,7 +125,7 @@ export function ModelSelector({ value, onChange }: Props = {}) {
 
           {/* Effort — hidden in controlled mode (not relevant for task creation) */}
           {!isControlled && <div className="border-t border-[var(--color-border)] p-3">
-            <div className="text-[10px] font-bold uppercase tracking-widest text-[var(--color-outline)] mb-2 px-1">
+            <div className="text-[10px] font-bold uppercase tracking-widest text-[var(--color-text-tertiary)] mb-2 px-1">
               {t('model.effort')}
             </div>
             <div className="grid grid-cols-4 gap-1.5">

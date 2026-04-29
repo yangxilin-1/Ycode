@@ -234,7 +234,8 @@ export function Sidebar() {
   return (
     <aside
       onMouseDown={handleSidebarDrag}
-      className="sidebar-panel relative h-full flex flex-col bg-[var(--color-surface-sidebar)] border-r border-[var(--color-border)] select-none"
+      className="sidebar-panel relative h-full flex flex-col border-r border-[var(--color-border)] select-none"
+      style={{ background: 'var(--color-surface-sidebar)' }}
       data-state={sidebarOpen ? 'open' : 'closed'}
       aria-label="Sidebar"
     >
@@ -295,7 +296,7 @@ export function Sidebar() {
               placeholder={t('sidebar.searchPlaceholder')}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full h-8 px-2.5 text-xs rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text-primary)] placeholder:text-[var(--color-text-tertiary)] outline-none transition-colors focus:border-[var(--color-border-focus)]"
+              className="w-full h-8 px-2.5 text-xs rounded-[var(--radius-md)] bg-[var(--color-surface)]/70 border border-[var(--color-border)]/50 text-[var(--color-text-primary)] placeholder:text-[var(--color-text-tertiary)] outline-none transition-all focus:bg-[var(--color-surface)]/90 focus:border-[var(--color-brand)]/40 focus:shadow-[0_1px_4px_rgba(90,91,148,0.08)] backdrop-blur-sm"
             />
           </div>
 
@@ -338,14 +339,14 @@ export function Sidebar() {
                           <button
                             type="button"
                             onClick={() => toggleExpanded(workDir)}
-                            className="flex h-4 w-4 flex-shrink-0 items-center justify-center text-[#554741] hover:text-[var(--color-text-primary)]"
+                            className="flex h-4 w-4 flex-shrink-0 items-center justify-center text-[var(--color-text-tertiary)] hover:text-[var(--color-text-primary)]"
                             aria-label={isOpen ? 'Collapse' : 'Expand'}
                           >
                             <svg width="10" height="10" viewBox="0 0 10 10" fill="none" style={{ transform: isOpen ? 'rotate(90deg)' : 'none', transition: 'transform 0.15s' }}>
                               <path d="M4 2.5 6.5 5 4 7.5" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
                             </svg>
                           </button>
-                          <span className="flex h-4 w-4 flex-shrink-0 items-center justify-center text-[#554741]">
+                          <span className="flex h-4 w-4 flex-shrink-0 items-center justify-center text-[var(--color-text-tertiary)]">
                             <FolderIcon size={14} strokeWidth={2} />
                           </span>
                           {isRenaming ? (

@@ -293,7 +293,7 @@ function HeaderIconButton({
       className={`flex h-7 w-7 items-center justify-center rounded-md transition-colors ${
         active
           ? 'bg-[var(--color-surface-selected)] text-[var(--color-text-primary)] shadow-sm'
-          : 'text-[#554741] hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text-primary)]'
+          : 'text-[var(--color-text-tertiary)] hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text-primary)]'
       }`}
       aria-label={label}
       title={label}

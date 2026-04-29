@@ -1,3 +1,4 @@
+import { getPathLabel } from '../../lib/pathLabel'
 import { FolderLineIcon } from './LineIcons'
 
 type Props = {
@@ -7,7 +8,7 @@ type Props = {
 }
 
 export function ProjectContextChip({ workDir, repoName, branch }: Props) {
-  const label = branch ? (repoName || workDir?.split('/').pop() || '') : (workDir?.split('/').pop() || repoName || '')
+  const label = branch ? (repoName || getPathLabel(workDir)) : (getPathLabel(workDir) || repoName || '')
 
   if (!label) return null
 

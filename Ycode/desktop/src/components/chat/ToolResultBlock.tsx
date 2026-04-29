@@ -40,7 +40,7 @@ export function ToolResultBlock({ content, isError, toolName, standalone = true 
         className={`flex w-full items-center justify-between px-3 py-2 text-left text-[10px] font-bold uppercase tracking-wider ${
         isError
           ? 'bg-[var(--color-error-container)] text-[var(--color-error)]'
-          : 'bg-[var(--color-surface-container-high)] text-[var(--color-outline)]'
+          : 'bg-[var(--color-surface-container-high)] text-[var(--color-text-tertiary)]'
       }`}
       >
         <span className="flex items-center gap-1.5">

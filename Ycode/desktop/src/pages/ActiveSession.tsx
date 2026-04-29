@@ -10,6 +10,7 @@ import { ChatInput } from '../components/chat/ChatInput'
 import { ComputerUsePermissionModal } from '../components/chat/ComputerUsePermissionModal'
 import { TeamStatusBar } from '../components/teams/TeamStatusBar'
 import { SessionTaskBar } from '../components/chat/SessionTaskBar'
+import { getPathLabel } from '../lib/pathLabel'
 
 const TASK_POLL_INTERVAL_MS = 1000
 
@@ -69,6 +70,7 @@ export function ActiveSession({ sessionId }: ActiveSessionProps = {}) {
   const messages = sessionState?.messages ?? []
   const streamingText = sessionState?.streamingText ?? ''
   const isEmpty = messages.length === 0 && !streamingText && chatState === 'idle'
+  const heroProjectName = getPathLabel(session?.workDir, 'Ycode')
 
   if (!currentSessionId) return null
 
@@ -120,30 +122,29 @@ export function ActiveSession({ sessionId }: ActiveSessionProps = {}) {
       )}
 
       {isEmpty ? (
-        <div className="flex flex-1 flex-col items-center justify-center p-8 pb-32">
-          <div className="flex max-w-md flex-col items-center text-center">
-            {isMemberSession ? (
-              <>
-                <span className="material-symbols-outlined text-[48px] mb-4 text-[var(--color-text-tertiary)]">smart_toy</span>
-                <p className="text-[var(--color-text-secondary)]">
-                  {memberInfo?.status === 'running'
-                    ? `${memberInfo.role} ${t('teams.working')}`
-                    : t('teams.noMessages')}
-                </p>
-              </>
-            ) : (
-              <>
-                <img src="/app-icon.jpg" alt="Ycode" className="mb-6 h-24 w-24 rounded-[22px]" style={{ boxShadow: 'var(--shadow-dropdown)' }} />
-                <h1 className="mb-2 text-3xl font-extrabold tracking-tight text-[var(--color-text-primary)]" style={{ fontFamily: 'var(--font-headline)' }}>
-                  {t('empty.title')}
-                </h1>
-                <p className="mx-auto max-w-xs text-[var(--color-text-secondary)]" style={{ fontFamily: 'var(--font-body)' }}>
-                  {t('empty.subtitle')}
-                </p>
-              </>
-            )}
+        isMemberSession ? (
+          <div className="flex flex-1 flex-col items-center justify-center px-8 pb-44 pt-12">
+            <div className="flex max-w-xl flex-col items-center text-center">
+              <span className="material-symbols-outlined text-[48px] mb-4 text-[var(--color-text-tertiary)]">smart_toy</span>
+              <p className="text-[var(--color-text-secondary)]">
+                {memberInfo?.status === 'running'
+                  ? `${memberInfo.role} ${t('teams.working')}`
+                  : t('teams.noMessages')}
+              </p>
+            </div>
           </div>
-        </div>
+        ) : (
+          <div className="flex flex-1 items-center justify-center px-6 py-10">
+            <div className="flex w-full max-w-[920px] -translate-y-6 flex-col items-center">
+              <h1 className="mb-7 text-center text-[32px] font-semibold leading-tight text-[var(--color-text-primary)]" style={{ fontFamily: 'var(--font-headline)' }}>
+                {session?.mode === 'chat'
+                  ? t('empty.title')
+                  : t('empty.heroQuestion', { project: heroProjectName })}
+              </h1>
+              <ChatInput variant="hero" mode={session?.mode ?? 'code'} />
+            </div>
+          </div>
+        )
       ) : (
         <>
           {!isMemberSession && session?.mode !== 'chat' && session?.workDirExists === false && (
@@ -162,7 +163,7 @@ export function ActiveSession({ sessionId }: ActiveSessionProps = {}) {
 
       <TeamStatusBar />
 
-      <ChatInput variant={isEmpty && !isMemberSession ? 'hero' : 'default'} mode={session?.mode ?? 'code'} />
+      {!isEmpty && !isMemberSession && <ChatInput variant="default" mode={session?.mode ?? 'code'} />}
 
       {!isMemberSession && currentSessionId ? (
         <ComputerUsePermissionModal

@@ -74,7 +74,7 @@ export function PermissionModeSelector({ workDir: workDirProp, value, onChange }
       label: t('permMode.planMode'),
       description: t('permMode.planModeDesc'),
       icon: DraftingCompass,
-      color: 'text-[#8a7770]',
+      color: 'text-[var(--color-tertiary)]',
     },
     {
       value: 'bypassPermissions',
@@ -119,14 +119,14 @@ export function PermissionModeSelector({ workDir: workDirProp, value, onChange }
         onClick={() => setOpen(!open)}
         className="flex items-center gap-1.5 px-2.5 py-1.5 bg-[var(--color-surface-container-low)] hover:bg-[var(--color-surface-hover)] rounded-full text-xs font-medium text-[var(--color-text-secondary)] transition-colors"
       >
-        <CurrentIcon size={15} strokeWidth={2} className="text-[#554741]" />
+        <CurrentIcon size={15} strokeWidth={2} className="text-[var(--color-text-tertiary)]" />
         <span>{MODE_LABELS[currentMode]}</span>
-        <ChevronDown size={14} strokeWidth={2} className="text-[#554741]" />
+        <ChevronDown size={14} strokeWidth={2} className="text-[var(--color-text-tertiary)]" />
       </button>
 
       {open && (
         <div className="absolute left-0 bottom-full mb-2 w-[320px] rounded-xl bg-[var(--color-surface-container-lowest)] border border-[var(--color-border)] shadow-[var(--shadow-dropdown)] z-50 py-2">
-          <div className="px-4 py-2 text-[10px] font-bold uppercase tracking-widest text-[var(--color-outline)]">
+          <div className="px-4 py-2 text-[10px] font-bold uppercase tracking-widest text-[var(--color-text-tertiary)]">
             {t('permMode.executionPermissions')}
           </div>
           {PERMISSION_ITEMS.map((item) => {
@@ -150,7 +150,7 @@ export function PermissionModeSelector({ workDir: workDirProp, value, onChange }
                 }}
                 className="w-full flex items-start gap-3 px-4 py-3 text-left transition-colors hover:text-[var(--color-text-primary)]"
               >
-                <span className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center ${item.color || 'text-[#554741]'}`}>
+                <span className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center ${item.color || 'text-[var(--color-text-tertiary)]'}`}>
                   <ItemIcon size={20} strokeWidth={2} />
                 </span>
                 <div className="flex-1 min-w-0">
@@ -188,7 +188,7 @@ export function PermissionModeSelector({ workDir: workDirProp, value, onChange }
             <div className="px-5 py-4">
               <p className="text-xs text-[var(--color-text-secondary)] leading-relaxed mb-3" dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(t('permMode.enableBypassBody')) }} />
               <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-[var(--color-surface-container)] border border-[var(--color-border)]" title={workDir}>
-                <Folder size={16} strokeWidth={2} className="shrink-0 text-[#554741]" />
+                <Folder size={16} strokeWidth={2} className="shrink-0 text-[var(--color-text-tertiary)]" />
                 <code className="text-xs font-[var(--font-mono)] text-[var(--color-text-primary)] truncate">{workDir}</code>
               </div>
               <ul className="mt-3 space-y-1.5 text-xs text-[var(--color-text-secondary)]">

@@ -142,7 +142,7 @@ export function MessageList() {
   )
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
+    <div className="min-h-0 flex-1 overflow-y-auto px-6 py-6">
       <div className="mx-auto max-w-[860px]">
         {renderItems.map((item) => {
           if (item.kind === 'tool_group') {

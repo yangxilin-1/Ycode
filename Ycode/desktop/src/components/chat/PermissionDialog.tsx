@@ -218,7 +218,7 @@ export function PermissionDialog({ requestId, toolName, input, description }: Pr
           <div className="space-y-2">
             {details.primary && toolName !== 'Bash' ? (
               <div className="flex items-center gap-2 text-xs text-[var(--color-text-secondary)]">
-                <Folder size={14} strokeWidth={2} className="flex-shrink-0 text-[#554741]" />
+                <Folder size={14} strokeWidth={2} className="flex-shrink-0 text-[var(--color-text-tertiary)]" />
                 <span className="truncate">{details.primary}</span>
               </div>
             ) : null}
@@ -228,9 +228,9 @@ export function PermissionDialog({ requestId, toolName, input, description }: Pr
           <div className="mb-2">
             <div className="flex items-center gap-2 text-xs text-[var(--color-text-secondary)]">
               {toolName === 'Glob' || toolName === 'Grep' ? (
-                <Search size={14} strokeWidth={2} className="flex-shrink-0 text-[#554741]" />
+                <Search size={14} strokeWidth={2} className="flex-shrink-0 text-[var(--color-text-tertiary)]" />
               ) : (
-                <Folder size={14} strokeWidth={2} className="flex-shrink-0 text-[#554741]" />
+                <Folder size={14} strokeWidth={2} className="flex-shrink-0 text-[var(--color-text-tertiary)]" />
               )}
               <span className="truncate">{details.primary}</span>
             </div>

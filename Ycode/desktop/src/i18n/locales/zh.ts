@@ -353,14 +353,16 @@ export const zh: Record<TranslationKey, string> = {
 
   // ─── Empty Session ──────────────────────────────────────
   'empty.title': '新建会话',
-  'empty.subtitle': '开始一个新的编码会话。Claude 已准备好帮你构建、调试和架构你的项目。',
-  'empty.placeholder': '随便问点什么...',
+  'empty.heroQuestion': '要在 {project} 中构建什么？',
+  'empty.subtitle': '开始一个新的桌面编码会话。Ycode 已准备好帮你构建、调试和规划项目。',
+  'empty.placeholder': '问 Ycode 任何事，输入 @ 提及文件',
   'empty.addFiles': '添加文件或图片',
   'empty.slashCommands': '斜杠命令',
   'empty.failedToCreate': '创建会话失败',
 
   // ─── Chat Input ──────────────────────────────────────
-  'chat.placeholder': '让 Claude 编辑、调试或解释代码...',
+  'composer.localMode': '本地模式',
+  'chat.placeholder': '让 Ycode 编辑、调试或解释代码...',
   'chat.placeholderChat': '随便问点什么...',
   'chat.placeholderMissing': '此会话指向的工作目录缺失。请新建会话或选择其他项目。',
   'chat.addFiles': '添加文件或图片',

@@ -41,7 +41,7 @@ export function ToolInspection() {
           {/* ── Metadata cards ─────────────────────────────── */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
             <div className="bg-[var(--color-surface-container-low)] rounded-xl p-4 flex flex-col gap-1">
-              <span className="text-[10px] font-bold text-[var(--color-outline)] uppercase tracking-wider">
+              <span className="text-[10px] font-bold text-[var(--color-text-tertiary)] uppercase tracking-wider">
                 Target File
               </span>
               <div className="flex items-center gap-2 text-[var(--color-on-surface)]">
@@ -51,7 +51,7 @@ export function ToolInspection() {
             </div>
 
             <div className="bg-[var(--color-surface-container-low)] rounded-xl p-4 flex flex-col gap-1">
-              <span className="text-[10px] font-bold text-[var(--color-outline)] uppercase tracking-wider">
+              <span className="text-[10px] font-bold text-[var(--color-text-tertiary)] uppercase tracking-wider">
                 Status
               </span>
               <div className="flex items-center gap-2 text-[var(--color-tertiary)]">
@@ -66,7 +66,7 @@ export function ToolInspection() {
             </div>
 
             <div className="bg-[var(--color-surface-container-low)] rounded-xl p-4 flex flex-col gap-1">
-              <span className="text-[10px] font-bold text-[var(--color-outline)] uppercase tracking-wider">
+              <span className="text-[10px] font-bold text-[var(--color-text-tertiary)] uppercase tracking-wider">
                 Lines Modified
               </span>
               <div className="flex items-center gap-2 text-[var(--color-on-surface)]">
@@ -87,12 +87,12 @@ export function ToolInspection() {
                   <div className="w-2.5 h-2.5 rounded-full bg-[var(--color-primary-fixed-dim)]" />
                   <div className="w-2.5 h-2.5 rounded-full bg-[var(--color-tertiary-container)] opacity-30" />
                 </div>
-                <span className="font-[var(--font-mono)] text-xs text-[var(--color-outline)] px-2 border-l border-[var(--color-outline-variant)]/30">
+                <span className="font-[var(--font-mono)] text-xs text-[var(--color-text-tertiary)] px-2 border-l border-[var(--color-outline-variant)]/30">
                   {filePath} — Diff View
                 </span>
               </div>
               <div className="flex items-center gap-4">
-                <span className="text-[11px] text-[var(--color-outline)] font-medium">
+                <span className="text-[11px] text-[var(--color-text-tertiary)] font-medium">
                   L{diffLines[0]?.lineNo ?? 1} — L{diffLines[diffLines.length - 1]?.lineNo ?? 1}
                 </span>
                 <div className="flex bg-[var(--color-surface-container-low)] rounded p-0.5">
@@ -101,7 +101,7 @@ export function ToolInspection() {
                     className={`px-2 py-1 text-[10px] font-bold uppercase ${
                       activeDiffTab === 'split'
                         ? 'bg-[var(--color-surface)] rounded shadow-sm text-[var(--color-on-surface)]'
-                        : 'text-[var(--color-outline)]'
+                        : 'text-[var(--color-text-tertiary)]'
                     }`}
                   >
                     Split
@@ -111,7 +111,7 @@ export function ToolInspection() {
                     className={`px-2 py-1 text-[10px] font-bold uppercase ${
                       activeDiffTab === 'unified'
                         ? 'bg-[var(--color-surface)] rounded shadow-sm text-[var(--color-on-surface)]'
-                        : 'text-[var(--color-outline)]'
+                        : 'text-[var(--color-text-tertiary)]'
                     }`}
                   >
                     Unified
@@ -129,7 +129,7 @@ export function ToolInspection() {
                 if (isAdded) rowBg = 'bg-[var(--color-diff-added-bg)]'
                 else if (isRemoved) rowBg = 'bg-[var(--color-diff-removed-bg)]'
 
-                let lineNoColor = 'text-[var(--color-outline)] opacity-40'
+                let lineNoColor = 'text-[var(--color-text-tertiary)] opacity-40'
                 if (isAdded) lineNoColor = 'text-[var(--color-tertiary)] opacity-40'
                 else if (isRemoved) lineNoColor = 'text-[var(--color-error)] opacity-40'
 
@@ -166,7 +166,7 @@ export function ToolInspection() {
                     </span>
                   </div>
                   <div>
-                    <p className="text-xs font-bold uppercase tracking-widest text-[var(--color-outline)] mb-1">
+                    <p className="text-xs font-bold uppercase tracking-widest text-[var(--color-text-tertiary)] mb-1">
                       Reasoning
                     </p>
                     <p className="text-sm text-[var(--color-on-surface-variant)] leading-relaxed">
@@ -185,7 +185,7 @@ export function ToolInspection() {
                     </span>
                   </div>
                   <div>
-                    <p className="text-xs font-bold uppercase tracking-widest text-[var(--color-outline)] mb-1">
+                    <p className="text-xs font-bold uppercase tracking-widest text-[var(--color-text-tertiary)] mb-1">
                       Impact Analysis
                     </p>
                     <p className="text-sm text-[var(--color-on-surface-variant)] leading-relaxed">
@@ -202,15 +202,15 @@ export function ToolInspection() {
                   <div className="absolute inset-0 flex items-center justify-center gap-4">
                     <div className="flex flex-col items-center gap-1">
                       <div className="p-2 bg-[var(--color-surface)] rounded-lg shadow-sm">
-                        <span className="material-symbols-outlined text-[var(--color-outline)]">
+                        <span className="material-symbols-outlined text-[var(--color-text-tertiary)]">
                           description
                         </span>
                       </div>
-                      <span className="text-[9px] font-bold text-[var(--color-outline)]">
+                      <span className="text-[9px] font-bold text-[var(--color-text-tertiary)]">
                         auth.ts
                       </span>
                     </div>
-                    <span className="material-symbols-outlined text-[var(--color-outline)] animate-pulse">
+                    <span className="material-symbols-outlined text-[var(--color-text-tertiary)] animate-pulse">
                       keyboard_double_arrow_right
                     </span>
                     <div className="flex flex-col items-center gap-1">

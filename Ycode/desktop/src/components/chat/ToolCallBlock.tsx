@@ -68,7 +68,7 @@ const TOOL_ICONS: Record<string, string> = {
 }
 
 function ToolIcon({ name }: { name: string }) {
-  const className = "w-[14px] h-[14px] text-[var(--color-outline)]"
+  const className = "w-[14px] h-[14px] text-[var(--color-text-tertiary)]"
   switch (name) {
     case 'terminal':
       return (<svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="4 17 10 11 4 5" /><line x1="12" y1="19" x2="20" y2="19" /></svg>)
@@ -213,14 +213,14 @@ export function ToolCallBlock({ toolName, toolUseId, input, result, compact = fa
             className={`shrink-0 text-[10px] ${
               result.isError
                 ? 'text-[var(--color-error)]'
-                : 'text-[var(--color-outline)]'
+                : 'text-[var(--color-text-tertiary)]'
             }`}
           >
             {outputSummary}
           </span>
         )}
         {expandable && (
-          <svg className="h-3.5 w-3.5 text-[var(--color-outline)] opacity-70 transition-opacity group-hover/tool:opacity-100" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">{expanded ? (<polyline points="18 15 12 9 6 15" />) : (<polyline points="6 9 12 15 18 9" />)}</svg>
+          <svg className="h-3.5 w-3.5 text-[var(--color-text-tertiary)] opacity-70 transition-opacity group-hover/tool:opacity-100" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">{expanded ? (<polyline points="18 15 12 9 6 15" />) : (<polyline points="6 9 12 15 18 9" />)}</svg>
         )}
       </button>
 
@@ -342,7 +342,7 @@ function renderPreview(
               ? 'border-[var(--color-error)]/45'
               : 'border-[var(--color-border)]/70'
           }`}>
-            <div className="mb-2 flex items-center justify-between text-[10px] uppercase tracking-[0.18em] text-[var(--color-outline)]">
+            <div className="mb-2 flex items-center justify-between text-[10px] uppercase tracking-[0.18em] text-[var(--color-text-tertiary)]">
               <span>{result.isError ? t?.('tool.errorOutput') ?? 'Error Output' : t?.('tool.toolOutput') ?? 'Tool Output'}</span>
               <CopyButton
                 text={text}

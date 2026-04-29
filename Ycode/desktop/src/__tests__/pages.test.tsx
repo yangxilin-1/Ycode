@@ -62,11 +62,11 @@ describe('Content-only pages render without errors', () => {
     expect(screen.queryByText('/internal-only')).not.toBeInTheDocument()
   })
 
-  it('EmptySession renders mascot and composer', () => {
+  it('EmptySession renders empty state and composer', () => {
     const { container } = render(<EmptySession />)
     expect(container.querySelector('textarea')).toBeInTheDocument()
-    expect(container.innerHTML).toContain('New session')
-    expect(container.innerHTML).toContain('Ask anything')
+    expect(container.innerHTML).toContain('What do you want to build')
+    expect(container.innerHTML).toContain('Ask Ycode anything')
   })
 
   it('EmptySession plus menu exposes uploads and slash commands before chat starts', () => {
@@ -116,11 +116,11 @@ describe('Content-only pages render without errors', () => {
     })
     const { container } = render(<ActiveSession />)
     // With empty messages, the hero is shown
-    expect(container.innerHTML).toContain('New session')
+    expect(container.innerHTML).toContain('What do you want to build')
     // ChatInput has a textarea
     const textarea = container.querySelector('textarea')
     expect(textarea).toBeInTheDocument()
-    expect(textarea).toHaveAttribute('placeholder', 'Ask anything...')
+    expect(textarea).toHaveAttribute('placeholder', 'Ask Ycode anything. Type @ to mention files.')
     expect(textarea).toHaveAttribute('rows', '2')
     expect(container.innerHTML).not.toContain('Preview')
     // Cleanup
@@ -176,7 +176,7 @@ describe('Content-only pages render without errors', () => {
 
     render(<ActiveSession />)
 
-    const textarea = screen.getByPlaceholderText('Ask Claude to edit, debug or explain...')
+    const textarea = screen.getByPlaceholderText('Ask Ycode to edit, debug or explain...')
     expect(textarea).toHaveAttribute('rows', '1')
 
     useTabStore.setState({ tabs: [], activeTabId: null })

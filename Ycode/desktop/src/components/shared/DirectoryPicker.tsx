@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { sessionsApi, type RecentProject } from '../../api/sessions'
 import { filesystemApi } from '../../api/filesystem'
 import { useTranslation } from '../../i18n'
+import { getPathLabel } from '../../lib/pathLabel'
 import { FolderLineIcon } from './LineIcons'
 
 type Props = {
@@ -137,6 +138,7 @@ export function DirectoryPicker({ value, onChange }: Props) {
 
   // Find selected project info
   const selectedProject = projects.find((p) => p.realPath === value)
+  const selectedName = selectedProject?.repoName || selectedProject?.projectName || getPathLabel(value, value)
 
   return (
     <div ref={ref} className="relative">
@@ -154,8 +156,8 @@ export function DirectoryPicker({ value, onChange }: Props) {
           ) : (
             <FolderLineIcon size={14} className="text-[var(--color-text-secondary)]" />
           )}
-          <span className="font-medium text-[var(--color-text-primary)]">
-            {selectedProject?.repoName || selectedProject?.projectName || value.split('/').pop()}
+          <span className="max-w-[260px] truncate font-medium text-[var(--color-text-primary)]">
+            {selectedName}
           </span>
           {selectedProject?.branch && (
             <>
@@ -172,7 +174,7 @@ export function DirectoryPicker({ value, onChange }: Props) {
         <button
           ref={triggerRef}
           onClick={() => { setIsOpen(!isOpen); setMode('recent') }}
-          className="flex items-center gap-2 text-xs text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)] transition-colors"
+          className="flex items-center gap-2 rounded-full border border-dashed border-[var(--color-border)] bg-[var(--color-surface-container-low)] px-3 py-1.5 text-xs text-[var(--color-text-tertiary)] transition-colors hover:border-[var(--color-border-focus)] hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text-secondary)]"
         >
           <FolderLineIcon size={14} />
           {t('dirPicker.selectProject')}
@@ -195,7 +197,7 @@ export function DirectoryPicker({ value, onChange }: Props) {
         >
           {mode === 'recent' ? (
             <>
-              <div className="px-4 py-2 text-[10px] font-bold uppercase tracking-widest text-[var(--color-outline)]">
+              <div className="px-4 py-2 text-[10px] font-bold uppercase tracking-widest text-[var(--color-text-tertiary)]">
                 {t('dirPicker.recent')}
               </div>
               <div className="max-h-[300px] overflow-y-auto">

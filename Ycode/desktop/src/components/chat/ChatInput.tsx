@@ -432,16 +432,59 @@ export function ChatInput({ variant = 'default', mode }: ChatInputProps) {
   const addFilesLabel = isHeroComposer ? t('empty.addFiles') : t('chat.addFiles')
   const slashCommandsLabel = isHeroComposer ? t('empty.slashCommands') : t('chat.slashCommands')
 
+  const changeWorkDir = async (newWorkDir: string) => {
+    if (!activeTabId) return
+    const oldId = activeTabId
+    const { deleteSession, createSession } = useSessionStore.getState()
+    const { replaceTabSession } = useTabStore.getState()
+    const { disconnectSession, connectToSession } = useChatStore.getState()
+    const newId = await createSession(newWorkDir)
+    disconnectSession(oldId)
+    replaceTabSession(oldId, newId)
+    connectToSession(newId)
+    deleteSession(oldId).catch(() => {})
+  }
+
+  const projectContext = canUseProjectTools ? (
+    hasMessages ? (
+      <ProjectContextChip
+        workDir={gitInfo?.workDir || activeSession?.workDir}
+        repoName={gitInfo?.repoName || null}
+        branch={gitInfo?.branch || null}
+      />
+    ) : (
+      <>
+        <DirectoryPicker
+          value={gitInfo?.workDir || activeSession?.workDir || ''}
+          onChange={changeWorkDir}
+        />
+        <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+          <span className="material-symbols-outlined text-[15px] font-light">computer</span>
+          {t('composer.localMode')}
+        </span>
+        {gitInfo?.branch && (
+          <span className="inline-flex min-w-0 items-center gap-1.5">
+            <span className="material-symbols-outlined text-[15px] font-light">account_tree</span>
+            <span className="truncate">{gitInfo.branch}</span>
+          </span>
+        )}
+      </>
+    )
+  ) : null
+
   return (
-    <div className={isHeroComposer ? 'shrink-0 bg-[var(--color-surface)] px-8 pb-4' : 'shrink-0 bg-[var(--color-surface)] px-4 py-4'}>
-      <div className={isHeroComposer ? 'mx-auto flex w-full max-w-3xl flex-col gap-2' : 'mx-auto max-w-[860px]'}>
+    <div className={isHeroComposer ? 'w-full bg-transparent p-0' : 'shrink-0 bg-[var(--color-surface)] px-4 py-4'}>
+      <div className={isHeroComposer ? 'mx-auto w-full max-w-[760px]' : 'mx-auto max-w-[860px]'}>
         <div
           className={isHeroComposer
-            ? 'glass-panel relative flex flex-col gap-3 rounded-[24px] px-5 py-4 transition-colors'
-            : 'glass-panel relative rounded-[24px] px-5 py-4 transition-colors'}
+            ? 'relative rounded-[24px] bg-[var(--color-surface-container-low)] p-2 shadow-[var(--shadow-float)] border border-[var(--color-border)]'
+            : 'glass-panel relative flex flex-col rounded-xl transition-colors'}
           onDragOver={(event) => event.preventDefault()}
           onDrop={handleDrop}
         >
+          <div className={isHeroComposer
+            ? 'relative flex flex-col rounded-[20px] bg-[var(--color-surface-container-lowest)]'
+            : 'relative flex flex-col rounded-xl'}>
           {canUseAtMentions && fileSearchOpen && (
             <FileSearchMenu
               ref={fileSearchRef}
@@ -505,31 +548,25 @@ export function ChatInput({ variant = 'default', mode }: ChatInputProps) {
           )}
 
           {attachments.length > 0 && (
-            isHeroComposer ? (
+            <div className={isHeroComposer ? 'px-4 pt-3' : 'px-4 pt-4'}>
               <AttachmentGallery attachments={attachments} variant="composer" onRemove={removeAttachment} />
-            ) : (
-              <div className="px-3 pt-3">
-                <AttachmentGallery attachments={attachments} variant="composer" onRemove={removeAttachment} />
-              </div>
-            )
+            </div>
           )}
 
           {isHeroComposer ? (
-            <div className="flex items-start gap-3">
-              <textarea
-                ref={textareaRef}
-                value={input}
-                onChange={handleInputChange}
-                onKeyDown={handleKeyDown}
-                onCompositionStart={() => { composingRef.current = true }}
-                onCompositionEnd={() => { composingRef.current = false }}
-                onPaste={handlePaste}
-                placeholder={composerPlaceholder}
-                disabled={isWorkspaceMissing}
-                rows={2}
-                className="flex-1 resize-none border-none bg-transparent py-2 leading-relaxed text-[var(--color-text-primary)] outline-none placeholder:text-[var(--color-text-tertiary)] disabled:opacity-50"
-              />
-            </div>
+            <textarea
+              ref={textareaRef}
+              value={input}
+              onChange={handleInputChange}
+              onKeyDown={handleKeyDown}
+              onCompositionStart={() => { composingRef.current = true }}
+              onCompositionEnd={() => { composingRef.current = false }}
+              onPaste={handlePaste}
+              placeholder={composerPlaceholder}
+              disabled={isWorkspaceMissing}
+              rows={2}
+              className="min-h-[72px] w-full resize-none border-none bg-transparent px-5 pb-3 pt-4 text-[15px] leading-[1.65] text-[var(--color-text-primary)] outline-none placeholder:text-[var(--color-text-tertiary)] disabled:opacity-50"
+            />
           ) : (
             <textarea
               ref={textareaRef}
@@ -542,23 +579,23 @@ export function ChatInput({ variant = 'default', mode }: ChatInputProps) {
               placeholder={composerPlaceholder}
               disabled={isWorkspaceMissing}
               rows={1}
-              className="w-full resize-none bg-transparent py-2 pb-12 text-sm leading-relaxed text-[var(--color-text-primary)] outline-none placeholder:text-[var(--color-text-tertiary)] disabled:opacity-50"
+              className="min-h-[48px] w-full resize-none border-none bg-transparent px-4 pb-2.5 pt-3 text-sm leading-6 text-[var(--color-text-primary)] outline-none placeholder:text-[var(--color-text-tertiary)] disabled:opacity-50"
             />
           )}
 
           <div className={isHeroComposer
-            ? 'flex items-center justify-between pt-2'
-            : 'absolute bottom-0 left-0 right-0 flex items-center justify-between px-4 py-3'}>
-            <div className="flex items-center gap-2">
+            ? 'flex flex-wrap items-center justify-between gap-2 px-4 pb-3 pt-2'
+            : 'flex flex-wrap items-center justify-between gap-2 rounded-b-xl border-t border-[var(--color-border-separator)] bg-[var(--color-surface-container-low)]/60 px-3 py-2.5'}>
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
               {canUseSessionTools && (
                 <>
                   <div ref={plusMenuRef} className="relative">
                     <button
                       onClick={() => setPlusMenuOpen((value) => !value)}
                       aria-label="Open composer tools"
-                      className="rounded-[var(--radius-md)] p-1.5 text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--color-surface-hover)]"
+                      className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text-primary)]"
                     >
-                      <span className="material-symbols-outlined text-[18px]">add</span>
+                      <span className="material-symbols-outlined text-[15px] font-light">add</span>
                     </button>
 
                     {plusMenuOpen && (
@@ -570,7 +607,7 @@ export function ChatInput({ variant = 'default', mode }: ChatInputProps) {
                           }}
                           className="flex w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-[var(--color-surface-hover)]"
                         >
-                          <span className="material-symbols-outlined text-[18px] text-[var(--color-text-secondary)]">attach_file</span>
+                          <span className="material-symbols-outlined text-[15px] text-[var(--color-text-secondary)] font-light">attach_file</span>
                           <span className="text-sm text-[var(--color-text-primary)]">{addFilesLabel}</span>
                         </button>
                         <button
@@ -589,56 +626,41 @@ export function ChatInput({ variant = 'default', mode }: ChatInputProps) {
               )}
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
               {!isMemberSession && <ModelSelector />}
               <button
                 onClick={!isMemberSession && isActive ? () => stopGeneration(activeTabId!) : handleSubmit}
                 disabled={!isMemberSession && isActive ? false : !canSubmit}
                 title={!isMemberSession && isActive ? t('chat.stopTitle') : undefined}
-                className={`flex w-[112px] items-center justify-center gap-1 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all hover:brightness-105 disabled:opacity-30 ${
+                aria-label={!isMemberSession && isActive ? t('common.stop') : (isMemberSession || isChatSession) ? t('common.send') : t('common.run')}
+                className={`flex h-8 w-8 items-center justify-center rounded-lg transition-all hover:brightness-105 disabled:opacity-30 ${
                   !isMemberSession && isActive
                     ? 'bg-[var(--color-error-container)] text-[var(--color-on-error-container)]'
                     : 'bg-[image:var(--gradient-btn-primary)] text-[var(--color-btn-primary-fg)] shadow-[var(--shadow-button-primary)]'
                 }`}
               >
-                <span className="material-symbols-outlined text-[14px]">
-                  {!isMemberSession && isActive ? 'stop' : 'arrow_forward'}
+                <span className="material-symbols-outlined text-[15px] font-light">
+                  {!isMemberSession && isActive ? 'stop' : 'arrow_upward'}
                 </span>
-                {!isMemberSession && isActive ? t('common.stop') : (isMemberSession || isChatSession) ? t('common.send') : t('common.run')}
               </button>
             </div>
           </div>
+          </div>
+
+          {isHeroComposer && projectContext && (
+            <div className="flex min-h-10 flex-wrap items-center gap-x-5 gap-y-2 px-4 pb-1 pt-2 text-xs text-[var(--color-text-tertiary)]">
+              {projectContext}
+            </div>
+          )}
         </div>
 
         {canUseAttachments && (
           <input ref={fileInputRef} type="file" multiple className="hidden" onChange={handleFileSelect} />
         )}
 
-        {canUseProjectTools && (
-          <div className="mt-3 px-1">
-            {hasMessages ? (
-              <ProjectContextChip
-                workDir={gitInfo?.workDir || activeSession?.workDir}
-                repoName={gitInfo?.repoName || null}
-                branch={gitInfo?.branch || null}
-              />
-            ) : (
-              <DirectoryPicker
-                value={gitInfo?.workDir || activeSession?.workDir || ''}
-                onChange={async (newWorkDir) => {
-                  if (!activeTabId) return
-                  const oldId = activeTabId
-                  const { deleteSession, createSession } = useSessionStore.getState()
-                  const { replaceTabSession } = useTabStore.getState()
-                  const { disconnectSession, connectToSession } = useChatStore.getState()
-                  const newId = await createSession(newWorkDir)
-                  disconnectSession(oldId)
-                  replaceTabSession(oldId, newId)
-                  connectToSession(newId)
-                  deleteSession(oldId).catch(() => {})
-                }}
-              />
-            )}
+        {canUseProjectTools && !isHeroComposer && (
+          <div className="mt-2 flex min-h-8 items-center px-1">
+            {projectContext}
           </div>
         )}
       </div>

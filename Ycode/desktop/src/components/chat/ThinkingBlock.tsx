@@ -26,7 +26,7 @@ export function ThinkingBlock({ content, isActive = false }: { content: string; 
       >
         <span className="relative flex h-3 w-3 shrink-0 items-center justify-center" aria-hidden="true">
           {isActive && <span className="absolute h-3 w-3 rounded-full bg-[var(--color-brand)]/20 animate-ping" />}
-          <span className={`h-1.5 w-1.5 rounded-full ${isActive ? 'bg-[var(--color-brand)]' : 'bg-[var(--color-outline)]'}`} />
+          <span className={`h-1.5 w-1.5 rounded-full ${isActive ? 'bg-[var(--color-brand)]' : 'bg-[var(--color-text-tertiary)]'}`} />
         </span>
         <span className="shrink-0 font-medium text-[var(--color-text-secondary)]">
           {t('thinking.label')}

@@ -351,14 +351,16 @@ export const en = {
 
   // ─── Empty Session ──────────────────────────────────────
   'empty.title': 'New session',
-  'empty.subtitle': 'Start a fresh coding session. Claude is ready to help you build, debug, and architect your project.',
-  'empty.placeholder': 'Ask anything...',
+  'empty.heroQuestion': 'What do you want to build in {project}?',
+  'empty.subtitle': 'Start a fresh desktop coding session. Ycode is ready to help you build, debug, and plan your project.',
+  'empty.placeholder': 'Ask Ycode anything. Type @ to mention files.',
   'empty.addFiles': 'Add files or photos',
   'empty.slashCommands': 'Slash commands',
   'empty.failedToCreate': 'Failed to create session',
 
   // ─── Chat Input ──────────────────────────────────────
-  'chat.placeholder': 'Ask Claude to edit, debug or explain...',
+  'composer.localMode': 'Local mode',
+  'chat.placeholder': 'Ask Ycode to edit, debug or explain...',
   'chat.placeholderChat': 'Ask anything...',
   'chat.placeholderMissing': 'This session points to a missing workspace. Create a new session or pick another project.',
   'chat.addFiles': 'Add files or photos',

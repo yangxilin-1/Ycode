@@ -8,6 +8,7 @@ import { useTabStore } from '../stores/tabStore'
 import { useModeStore } from '../stores/modeStore'
 import { useProjectStore } from '../stores/projectStore'
 import { useSettingsStore } from '../stores/settingsStore'
+import { getPathLabel } from '../lib/pathLabel'
 import { DirectoryPicker } from '../components/shared/DirectoryPicker'
 import { PermissionModeSelector } from '../components/controls/PermissionModeSelector'
 import { ModelSelector } from '../components/controls/ModelSelector'
@@ -423,27 +424,32 @@ export function EmptySession() {
     })
   }
 
+  const heroProjectName = getPathLabel(workDir || selectedWorkDir, 'Ycode')
+  const projectContextBar = canUseProjectTools ? (
+    <div className="flex min-h-10 flex-wrap items-center gap-x-5 gap-y-2 px-4 pb-1 pt-2 text-xs text-[var(--color-text-tertiary)]">
+      <DirectoryPicker value={workDir} onChange={setWorkDir} />
+      <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+        <span className="material-symbols-outlined text-[15px]">computer</span>
+        {t('composer.localMode')}
+      </span>
+    </div>
+  ) : null
+
   return (
     <div className="relative flex flex-1 flex-col overflow-hidden bg-[var(--color-surface)]">
-      <div className="flex flex-1 flex-col items-center justify-center p-8 pb-32">
-        <div className="flex max-w-md flex-col items-center text-center">
-          <img src="/app-icon.jpg" alt="Ycode" className="mb-6 h-24 w-24 rounded-[22px]" style={{ boxShadow: 'var(--shadow-dropdown)' }} />
-          <h1 className="mb-2 text-3xl font-extrabold tracking-tight text-[var(--color-text-primary)]" style={{ fontFamily: 'var(--font-headline)' }}>
-            {t('empty.title')}
+      <div className="flex flex-1 items-center justify-center px-6 py-10">
+        <div className="flex w-full max-w-[900px] -translate-y-8 flex-col items-center">
+          <h1 className="mb-8 text-center text-[30px] font-bold tracking-tight leading-[1.2] text-[var(--color-text-primary)]" style={{ fontFamily: 'var(--font-headline)' }}>
+            {isChatMode ? t('empty.title') : t('empty.heroQuestion', { project: heroProjectName })}
           </h1>
-          <p className="mx-auto max-w-xs text-[var(--color-text-secondary)]" style={{ fontFamily: 'var(--font-body)' }}>
-            {t('empty.subtitle')}
-          </p>
-        </div>
-      </div>
 
-      <div className="absolute bottom-4 left-0 right-0 flex justify-center px-8">
-        <div className="flex w-full max-w-3xl flex-col gap-2">
+          <div className="w-full max-w-[760px]">
           <div
-            className="glass-panel relative flex flex-col gap-3 rounded-xl p-4"
+            className="relative rounded-[24px] bg-[var(--color-surface-container-low)] p-2 shadow-[var(--shadow-float)] border border-[var(--color-border)]"
             onDragOver={(event) => event.preventDefault()}
             onDrop={handleDrop}
           >
+            <div className="relative flex flex-col rounded-[20px] bg-[var(--color-surface-container-lowest)]">
             {canUseAtMentions && fileSearchOpen && (
               <FileSearchMenu
                 ref={fileSearchRef}
@@ -493,34 +499,34 @@ export function EmptySession() {
             )}
 
             {canUseAttachments && attachments.length > 0 && (
-              <AttachmentGallery attachments={attachments} variant="composer" onRemove={removeAttachment} />
+              <div className="px-4 pt-3">
+                <AttachmentGallery attachments={attachments} variant="composer" onRemove={removeAttachment} />
+              </div>
             )}
 
-            <div className="flex items-start gap-3">
-              <textarea
-                ref={textareaRef}
-                value={input}
-                onChange={(event) => handleInputChange(event.target.value, event.target.selectionStart ?? event.target.value.length)}
-                onKeyDown={handleKeyDown}
-                onPaste={handlePaste}
-                className="flex-1 resize-none border-none bg-transparent py-2 leading-relaxed text-[var(--color-text-primary)] outline-none placeholder:text-[var(--color-text-tertiary)]"
-                style={{ fontFamily: 'var(--font-body)' }}
-                placeholder={t('empty.placeholder')}
-                rows={2}
-              />
-            </div>
+            <textarea
+              ref={textareaRef}
+              value={input}
+              onChange={(event) => handleInputChange(event.target.value, event.target.selectionStart ?? event.target.value.length)}
+              onKeyDown={handleKeyDown}
+              onPaste={handlePaste}
+              className="min-h-[72px] w-full resize-none border-none bg-transparent px-5 pb-3 pt-4 text-[15px] leading-[1.65] text-[var(--color-text-primary)] outline-none placeholder:text-[var(--color-text-tertiary)]"
+              style={{ fontFamily: 'var(--font-body)' }}
+              placeholder={t('empty.placeholder')}
+              rows={2}
+            />
 
-            <div className="flex items-center justify-between border-t border-[var(--color-border-separator)] pt-3">
-              <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-4 pb-3 pt-2">
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
                 {canUseSessionTools && (
                   <>
                     <div ref={plusMenuRef} className="relative">
                       <button
                         onClick={() => setPlusMenuOpen((prev) => !prev)}
                         aria-label="Open composer tools"
-                        className="rounded-lg p-1.5 text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--color-surface-hover)]"
+                        className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text-primary)]"
                       >
-                        <span className="material-symbols-outlined text-[18px]">add</span>
+                        <span className="material-symbols-outlined text-[15px] font-light">add</span>
                       </button>
 
                       {plusMenuOpen && (
@@ -532,7 +538,7 @@ export function EmptySession() {
                             }}
                             className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm text-[var(--color-text-primary)] transition-colors hover:bg-[var(--color-surface-hover)]"
                           >
-                            <span className="material-symbols-outlined text-[18px] text-[var(--color-text-secondary)]">attach_file</span>
+                            <span className="material-symbols-outlined text-[15px] text-[var(--color-text-secondary)] font-light">attach_file</span>
                             {t('empty.addFiles')}
                           </button>
                           <button
@@ -551,25 +557,24 @@ export function EmptySession() {
                 )}
               </div>
 
-              <div className="flex items-center gap-3">
+              <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
                 <ModelSelector />
                 <button
                   onClick={handleSubmit}
                   disabled={(!input.trim() && (!canUseAttachments || attachments.length === 0)) || isSubmitting}
-                  className="flex w-[112px] items-center justify-center gap-1 rounded-lg bg-[image:var(--gradient-btn-primary)] px-3 py-1.5 text-xs font-semibold text-[var(--color-btn-primary-fg)] shadow-[var(--shadow-button-primary)] transition-all hover:brightness-105 disabled:opacity-30"
+                  aria-label={isChatMode ? t('common.send') : t('common.run')}
+                  title={isChatMode ? t('common.send') : t('common.run')}
+                  className="flex h-8 w-8 items-center justify-center rounded-lg bg-[image:var(--gradient-btn-primary)] text-[var(--color-btn-primary-fg)] shadow-[var(--shadow-button-primary)] transition-all hover:brightness-105 disabled:opacity-30"
                 >
-                  {isChatMode ? t('common.send') : t('common.run')}
-                  <span className="material-symbols-outlined text-[14px]">arrow_forward</span>
+                  <span className="material-symbols-outlined text-[15px] font-light">arrow_upward</span>
                 </button>
               </div>
             </div>
-          </div>
-
-          {canUseProjectTools && (
-            <div>
-              <DirectoryPicker value={workDir} onChange={setWorkDir} />
             </div>
-          )}
+
+            {projectContextBar}
+          </div>
+          </div>
         </div>
       </div>
 

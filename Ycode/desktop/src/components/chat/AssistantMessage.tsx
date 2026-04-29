@@ -9,9 +9,9 @@ type Props = {
 
 export function AssistantMessage({ content, isStreaming }: Props) {
   return (
-    <div className="group mb-6 flex w-full items-start gap-1.5">
-      <div className="min-w-0 flex-1 pr-2">
-        <div className="w-full overflow-visible px-1 py-1 text-sm leading-relaxed text-[var(--color-text-primary)]">
+    <div className="group mb-6 flex w-full items-start gap-2">
+      <div className="min-w-0 flex-1 pr-1">
+        <div className="w-full overflow-visible px-1 py-1 text-[15px] leading-[1.75] text-[var(--color-text-primary)]">
           {isStreaming ? (
             <div className="w-full max-w-none whitespace-pre-wrap break-words">
               {content}

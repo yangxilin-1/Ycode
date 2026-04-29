@@ -4,7 +4,7 @@ const typeStyles: Record<ToastType['type'], string> = {
   success: 'border-l-4 border-l-[var(--color-success)]',
   error: 'border-l-4 border-l-[var(--color-error)]',
   warning: 'border-l-4 border-l-[var(--color-warning)]',
-  info: 'border-l-4 border-l-[var(--color-text-accent)]',
+  info: 'border-l-4 border-l-[var(--color-brand)]',
 }
 
 function ToastItem({ toast }: { toast: ToastType }) {

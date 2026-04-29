@@ -54,7 +54,7 @@ export function InlineImageGallery({ text }: Props) {
   return (
     <>
       <div className="mt-3 space-y-2">
-        <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--color-outline)]">
+        <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--color-text-tertiary)]">
           <span className="material-symbols-outlined text-[12px]">image</span>
           {images.length === 1 ? '1 image' : `${images.length} images`}
         </div>
