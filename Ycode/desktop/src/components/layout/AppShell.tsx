@@ -211,7 +211,9 @@ export function AppShell() {
       >
         <div
           data-tauri-drag-region
-          className="relative h-[40px] flex items-center justify-center flex-shrink-0 bg-[var(--color-surface)] select-none"
+          className={`content-surface-header relative h-[40px] flex items-center justify-center flex-shrink-0 select-none ${
+            isSessionSurface ? 'content-surface-header--conversation' : ''
+          }`}
         >
           {!sidebarOpen && (
             <div className="absolute left-2 top-1/2 -translate-y-1/2 flex items-center">

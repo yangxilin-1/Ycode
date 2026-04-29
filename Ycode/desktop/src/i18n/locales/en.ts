@@ -423,6 +423,9 @@ export const en = {
 
   // ─── Thinking Block ──────────────────────────────────────
   'thinking.label': 'Thinking',
+  'processGroup.title': 'Process',
+  'processGroup.thinkingCount': '{count} thinking steps',
+  'processGroup.toolCount': '{count} tool calls',
 
   // ─── Tool Calls ──────────────────────────────────────
   'tool.errorOutput': 'Error Output',

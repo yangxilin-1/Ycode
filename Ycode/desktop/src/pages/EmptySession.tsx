@@ -425,8 +425,15 @@ export function EmptySession() {
   }
 
   const heroProjectName = getPathLabel(workDir || selectedWorkDir, 'Ycode')
+  const heroSubtitle = locale === 'zh'
+    ? (isChatMode
+      ? '更适合整理想法、连续沟通和快速发起新对话。'
+      : '围绕当前项目目录提问、修改代码并直接发起本地任务。')
+    : (isChatMode
+      ? 'Best for ongoing discussion, quick prompts, and idea refinement.'
+      : 'Ask in project context, edit code, and kick off local work in one place.')
   const projectContextBar = canUseProjectTools ? (
-    <div className="flex min-h-10 flex-wrap items-center gap-x-5 gap-y-2 px-4 pb-1 pt-2 text-xs text-[var(--color-text-tertiary)]">
+    <div className="empty-session-project-bar flex min-h-11 flex-wrap items-center gap-x-5 gap-y-2 px-5 py-3 text-xs text-[var(--color-text-tertiary)]">
       <DirectoryPicker value={workDir} onChange={setWorkDir} />
       <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
         <span className="material-symbols-outlined text-[15px]">computer</span>
@@ -436,20 +443,23 @@ export function EmptySession() {
   ) : null
 
   return (
-    <div className="relative flex flex-1 flex-col overflow-hidden bg-[var(--color-surface)]">
-      <div className="flex flex-1 items-center justify-center px-6 py-10">
-        <div className="flex w-full max-w-[900px] -translate-y-8 flex-col items-center">
-          <h1 className="mb-8 text-center text-[30px] font-bold tracking-tight leading-[1.2] text-[var(--color-text-primary)]" style={{ fontFamily: 'var(--font-headline)' }}>
+    <div className="empty-session-shell relative flex flex-1 flex-col overflow-hidden">
+      <div className="relative z-10 flex flex-1 items-center justify-center px-6 py-10">
+        <div className="flex w-full max-w-[920px] -translate-y-6 flex-col items-center">
+          <h1 className="text-center text-[32px] font-bold tracking-[-0.03em] leading-[1.15] text-[var(--color-text-primary)] sm:text-[36px]" style={{ fontFamily: 'var(--font-headline)' }}>
             {isChatMode ? t('empty.title') : t('empty.heroQuestion', { project: heroProjectName })}
           </h1>
+          <p className="mt-4 max-w-[620px] text-center text-[14px] leading-7 text-[var(--color-text-secondary)] sm:text-[15px]">
+            {heroSubtitle}
+          </p>
 
-          <div className="w-full max-w-[760px]">
+          <div className="mt-8 w-full max-w-[780px]">
           <div
-            className="relative rounded-[24px] bg-[var(--color-surface-container-low)] p-2 shadow-[var(--shadow-float)] border border-[var(--color-border)]"
+            className="empty-session-composer"
             onDragOver={(event) => event.preventDefault()}
             onDrop={handleDrop}
           >
-            <div className="relative flex flex-col rounded-[20px] bg-[var(--color-surface-container-lowest)]">
+            <div className="empty-session-composer-inner flex flex-col">
             {canUseAtMentions && fileSearchOpen && (
               <FileSearchMenu
                 ref={fileSearchRef}
@@ -510,13 +520,13 @@ export function EmptySession() {
               onChange={(event) => handleInputChange(event.target.value, event.target.selectionStart ?? event.target.value.length)}
               onKeyDown={handleKeyDown}
               onPaste={handlePaste}
-              className="min-h-[72px] w-full resize-none border-none bg-transparent px-5 pb-3 pt-4 text-[15px] leading-[1.65] text-[var(--color-text-primary)] outline-none placeholder:text-[var(--color-text-tertiary)]"
+              className="min-h-[78px] w-full resize-none border-none bg-transparent px-5 pb-2 pt-4 text-[15px] leading-[1.7] text-[var(--color-text-primary)] outline-none placeholder:text-[var(--color-text-tertiary)]"
               style={{ fontFamily: 'var(--font-body)' }}
               placeholder={t('empty.placeholder')}
               rows={2}
             />
 
-            <div className="flex flex-wrap items-center justify-between gap-2 px-4 pb-3 pt-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-4 pb-3 pt-1">
               <div className="flex min-w-0 flex-wrap items-center gap-2">
                 {canUseSessionTools && (
                   <>
@@ -524,13 +534,13 @@ export function EmptySession() {
                       <button
                         onClick={() => setPlusMenuOpen((prev) => !prev)}
                         aria-label="Open composer tools"
-                        className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text-primary)]"
+                        className="flex h-8 w-8 items-center justify-center rounded-lg border border-transparent text-[var(--color-text-secondary)] transition-colors hover:border-[var(--color-border)] hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text-primary)]"
                       >
                         <span className="material-symbols-outlined text-[15px] font-light">add</span>
                       </button>
 
                       {plusMenuOpen && (
-                        <div className="absolute bottom-full left-0 mb-2 w-[240px] rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-container-lowest)] py-1 shadow-[var(--shadow-dropdown)]">
+                        <div className="absolute bottom-full left-0 z-50 mb-2 w-[240px] rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-container-lowest)] py-1 shadow-[var(--shadow-dropdown)]">
                           <button
                             onClick={() => {
                               fileInputRef.current?.click()

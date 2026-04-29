@@ -1,4 +1,4 @@
-import { useRef, useEffect, useMemo, memo } from 'react'
+import { useRef, useEffect, useMemo, useState, memo, type ReactNode } from 'react'
 import { useChatStore } from '../../stores/chatStore'
 import { useTabStore } from '../../stores/tabStore'
 import { useTranslation } from '../../i18n'
@@ -21,6 +21,10 @@ type ToolResult = Extract<UIMessage, { type: 'tool_result' }>
 type RenderItem =
   | { kind: 'tool_group'; toolCalls: ToolCall[]; id: string }
   | { kind: 'message'; message: UIMessage }
+
+type DisplayItem =
+  | RenderItem
+  | { kind: 'process_group'; id: string; items: RenderItem[] }
 
 type RenderModel = {
   renderItems: RenderItem[]
@@ -115,6 +119,60 @@ export function buildRenderModel(messages: UIMessage[]): RenderModel {
   return { renderItems: items, toolResultMap, childToolCallsByParent }
 }
 
+function isProcessRenderItem(item: RenderItem): boolean {
+  return item.kind === 'tool_group' ||
+    (item.kind === 'message' && item.message.type === 'thinking')
+}
+
+function shouldCollapseProcessGroup(nextItem: RenderItem | undefined, chatState: string): boolean {
+  if (chatState !== 'idle') return false
+  if (!nextItem) return true
+  return nextItem.kind === 'message' && (
+    nextItem.message.type === 'assistant_text' ||
+    nextItem.message.type === 'error' ||
+    nextItem.message.type === 'task_summary' ||
+    nextItem.message.type === 'system'
+  )
+}
+
+function buildDisplayItems(renderItems: RenderItem[], chatState: string): DisplayItem[] {
+  const displayItems: DisplayItem[] = []
+  let processItems: RenderItem[] = []
+
+  const flushProcessItems = (nextItem?: RenderItem) => {
+    if (processItems.length === 0) return
+
+    if (shouldCollapseProcessGroup(nextItem, chatState)) {
+      const first = processItems[0]
+      const id = first?.kind === 'tool_group'
+        ? first.id
+        : first?.message.id ?? 'process'
+      displayItems.push({
+        kind: 'process_group',
+        id: `process-${id}`,
+        items: processItems,
+      })
+    } else {
+      displayItems.push(...processItems)
+    }
+
+    processItems = []
+  }
+
+  for (const item of renderItems) {
+    if (isProcessRenderItem(item)) {
+      processItems.push(item)
+      continue
+    }
+
+    flushProcessItems(item)
+    displayItems.push(item)
+  }
+
+  flushProcessItems()
+  return displayItems
+}
+
 export function MessageList() {
   const activeTabId = useTabStore((s) => s.activeTabId)
   const sessionState = useChatStore((s) => activeTabId ? s.sessions[activeTabId] : undefined)
@@ -140,44 +198,65 @@ export function MessageList() {
     () => buildRenderModel(messages),
     [messages],
   )
+  const displayItems = useMemo(
+    () => buildDisplayItems(renderItems, chatState),
+    [chatState, renderItems],
+  )
+
+  const renderConversationItem = (item: RenderItem, keyOverride?: string) => {
+    if (item.kind === 'tool_group') {
+      return (
+        <ToolCallGroup
+          key={keyOverride ?? item.id}
+          toolCalls={item.toolCalls}
+          resultMap={toolResultMap}
+          childToolCallsByParent={childToolCallsByParent}
+          agentTaskNotifications={agentTaskNotifications}
+          isStreaming={
+            chatState === 'tool_executing' &&
+            item.toolCalls.some((tc) => !toolResultMap.has(tc.toolUseId))
+          }
+        />
+      )
+    }
+
+    const msg = item.message
+    return (
+      <MessageBlock
+        key={keyOverride ?? msg.id}
+        message={msg}
+        activeThinkingId={activeThinkingId}
+        agentTaskNotifications={agentTaskNotifications}
+        toolResult={
+          msg.type === 'tool_use'
+            ? (() => {
+                const r = toolResultMap.get(msg.toolUseId)
+                return r ? { content: r.content, isError: r.isError } : null
+              })()
+            : null
+        }
+      />
+    )
+  }
 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto px-6 py-6">
       <div className="mx-auto max-w-[860px]">
-        {renderItems.map((item) => {
-          if (item.kind === 'tool_group') {
+        {displayItems.map((item) => {
+          if (item.kind === 'process_group') {
             return (
-              <ToolCallGroup
+              <ProcessGroup
                 key={item.id}
-                toolCalls={item.toolCalls}
-                resultMap={toolResultMap}
-                childToolCallsByParent={childToolCallsByParent}
-                agentTaskNotifications={agentTaskNotifications}
-                isStreaming={
-                  chatState === 'tool_executing' &&
-                  item.toolCalls.some((tc) => !toolResultMap.has(tc.toolUseId))
-                }
-              />
+                items={item.items}
+              >
+                {item.items.map((processItem, index) =>
+                  renderConversationItem(processItem, `${item.id}-${index}`),
+                )}
+              </ProcessGroup>
             )
           }
 
-          const msg = item.message
-          return (
-            <MessageBlock
-              key={msg.id}
-              message={msg}
-              activeThinkingId={activeThinkingId}
-              agentTaskNotifications={agentTaskNotifications}
-              toolResult={
-                msg.type === 'tool_use'
-                  ? (() => {
-                      const r = toolResultMap.get(msg.toolUseId)
-                      return r ? { content: r.content, isError: r.isError } : null
-                    })()
-                  : null
-              }
-            />
-          )
+          return renderConversationItem(item)
         })}
 
         {showActivityIndicator && (
@@ -190,6 +269,57 @@ export function MessageList() {
 
         <div ref={bottomRef} />
       </div>
+    </div>
+  )
+}
+
+function ProcessGroup({
+  items,
+  children,
+}: {
+  items: RenderItem[]
+  children: ReactNode
+}) {
+  const t = useTranslation()
+  const [expanded, setExpanded] = useState(false)
+  const thinkingCount = items.filter((item) =>
+    item.kind === 'message' && item.message.type === 'thinking',
+  ).length
+  const toolCount = items.reduce((count, item) =>
+    item.kind === 'tool_group' ? count + item.toolCalls.length : count,
+  0)
+  const summaryParts = [
+    thinkingCount > 0 ? t('processGroup.thinkingCount', { count: thinkingCount }) : '',
+    toolCount > 0 ? t('processGroup.toolCount', { count: toolCount }) : '',
+  ].filter(Boolean)
+
+  return (
+    <div className="mb-4">
+      <button
+        type="button"
+        onClick={() => setExpanded((value) => !value)}
+        className="group flex min-h-8 w-full items-center gap-2 rounded-lg px-1.5 py-1.5 text-left text-[12px] transition-colors hover:bg-[var(--color-surface-hover)]/45"
+      >
+        <svg className="h-3.5 w-3.5 shrink-0 text-[var(--color-text-tertiary)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          {expanded ? (<polyline points="18 15 12 9 6 15" />) : (<polyline points="6 9 12 15 18 9" />)}
+        </svg>
+        <span className="shrink-0 font-medium text-[var(--color-text-secondary)]">
+          {t('processGroup.title')}
+        </span>
+        {summaryParts.length > 0 && (
+          <span className="min-w-0 flex-1 truncate text-[11px] text-[var(--color-text-tertiary)]">
+            {summaryParts.join(' · ')}
+          </span>
+        )}
+        <svg className="h-3.5 w-3.5 shrink-0 text-[var(--color-success)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+          <polyline points="20 6 9 17 4 12" />
+        </svg>
+      </button>
+      {expanded && (
+        <div className="ml-5 mt-1 border-l border-[var(--color-border)]/60 pl-3">
+          {children}
+        </div>
+      )}
     </div>
   )
 }

@@ -473,17 +473,17 @@ export function ChatInput({ variant = 'default', mode }: ChatInputProps) {
   ) : null
 
   return (
-    <div className={isHeroComposer ? 'w-full bg-transparent p-0' : 'shrink-0 bg-[var(--color-surface)] px-4 pb-5 pt-3'}>
+    <div className={isHeroComposer ? 'w-full bg-transparent p-0' : 'shrink-0 bg-transparent px-4 pb-5 pt-3'}>
       <div className={isHeroComposer ? 'mx-auto w-full max-w-[760px]' : 'mx-auto max-w-[860px]'}>
         <div
           className={isHeroComposer
-            ? 'relative rounded-[24px] bg-[var(--color-surface-container-low)] p-2 shadow-[var(--shadow-float)] border border-[var(--color-border)]'
-            : 'composer-card relative flex flex-col overflow-hidden rounded-[22px] transition-[border-color,box-shadow] duration-200'}
+            ? 'empty-session-composer relative flex flex-col'
+            : 'composer-card relative flex flex-col overflow-visible rounded-[22px] transition-[border-color,box-shadow] duration-200'}
           onDragOver={(event) => event.preventDefault()}
           onDrop={handleDrop}
         >
           <div className={isHeroComposer
-            ? 'relative flex flex-col rounded-[20px] bg-[var(--color-surface-container-lowest)]'
+            ? 'empty-session-composer-inner flex flex-col'
             : 'relative flex flex-col rounded-[20px] bg-[var(--color-surface-container-lowest)]'}>
           {canUseAtMentions && fileSearchOpen && (
             <FileSearchMenu
@@ -565,7 +565,7 @@ export function ChatInput({ variant = 'default', mode }: ChatInputProps) {
               placeholder={composerPlaceholder}
               disabled={isWorkspaceMissing}
               rows={2}
-              className="min-h-[72px] w-full resize-none border-none bg-transparent px-5 pb-3 pt-4 text-[15px] leading-[1.65] text-[var(--color-text-primary)] outline-none placeholder:text-[var(--color-text-tertiary)] disabled:opacity-50"
+              className="min-h-[78px] w-full resize-none border-none bg-transparent px-5 pb-2 pt-4 text-[15px] leading-[1.7] text-[var(--color-text-primary)] outline-none placeholder:text-[var(--color-text-tertiary)] disabled:opacity-50"
             />
           ) : (
             <textarea
@@ -648,7 +648,7 @@ export function ChatInput({ variant = 'default', mode }: ChatInputProps) {
           </div>
 
           {isHeroComposer && projectContext && (
-            <div className="flex min-h-10 flex-wrap items-center gap-x-5 gap-y-2 px-4 pb-1 pt-2 text-xs text-[var(--color-text-tertiary)]">
+            <div className="empty-session-project-bar flex min-h-11 flex-wrap items-center gap-x-5 gap-y-2 px-5 py-3 text-xs text-[var(--color-text-tertiary)]">
               {projectContext}
             </div>
           )}

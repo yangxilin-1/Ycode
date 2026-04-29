@@ -425,6 +425,9 @@ export const zh: Record<TranslationKey, string> = {
 
   // ─── Thinking Block ──────────────────────────────────────
   'thinking.label': '思考中',
+  'processGroup.title': '执行过程',
+  'processGroup.thinkingCount': '{count} 次思考',
+  'processGroup.toolCount': '{count} 个工具调用',
 
   // ─── Tool Calls ──────────────────────────────────────
   'tool.errorOutput': '错误输出',
