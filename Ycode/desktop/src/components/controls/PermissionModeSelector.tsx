@@ -23,6 +23,23 @@ const MODE_ICONS: Record<PermissionMode, LucideIcon> = {
   dontAsk: Gavel,
 }
 
+const MODE_ACCENTS: Partial<Record<PermissionMode, {
+  icon: string
+  hover: string
+  selected: string
+}>> = {
+  plan: {
+    icon: 'text-[var(--color-tertiary)]',
+    hover: 'hover:bg-[var(--color-tertiary-container)]/12',
+    selected: 'border-[var(--color-tertiary)]/18 bg-[var(--color-tertiary-container)]/14',
+  },
+  bypassPermissions: {
+    icon: 'text-[var(--color-error)]',
+    hover: 'hover:bg-[var(--color-error-container)]/22',
+    selected: 'border-[var(--color-error)]/18 bg-[var(--color-error-container)]/18',
+  },
+}
+
 type Props = {
   workDir?: string
   /** Controlled mode: override current value */
@@ -108,7 +125,8 @@ export function PermissionModeSelector({ value, onChange }: Props = {}) {
     <div ref={ref} className="relative">
       <button
         onClick={() => setOpen(!open)}
-        className="flex items-center gap-1.5 px-2.5 py-1.5 bg-[var(--color-surface-container-low)] hover:bg-[var(--color-surface-hover)] rounded-full text-xs font-medium text-[var(--color-text-secondary)] transition-colors"
+        aria-expanded={open}
+        className="flex items-center gap-1.5 rounded-full border border-[var(--color-border)]/75 bg-[var(--color-surface-container-low)] px-2.5 py-1.5 text-xs font-medium text-[var(--color-text-secondary)] transition-all hover:border-[var(--color-border)] hover:bg-[var(--color-surface-hover)]"
       >
         <CurrentIcon size={15} strokeWidth={2} className="text-[var(--color-text-tertiary)]" />
         <span>{MODE_LABELS[currentMode]}</span>
@@ -116,44 +134,61 @@ export function PermissionModeSelector({ value, onChange }: Props = {}) {
       </button>
 
       {open && (
-        <div className="absolute left-0 bottom-full mb-2 w-[320px] rounded-xl bg-[var(--color-surface-container-lowest)] border border-[var(--color-border)] shadow-[var(--shadow-dropdown)] z-50 py-2">
-          <div className="px-4 py-2 text-[10px] font-bold uppercase tracking-widest text-[var(--color-text-tertiary)]">
-            {t('permMode.executionPermissions')}
+        <div
+          className="absolute left-0 bottom-full z-50 mb-2 w-[340px] overflow-hidden rounded-[20px] border border-[var(--color-surface-glass-border)] bg-[var(--color-surface-glass)] shadow-[var(--shadow-dropdown)] backdrop-blur-xl"
+        >
+          <div className="border-b border-[var(--color-border)]/70 bg-[var(--color-surface-container-low)]/68 px-4 py-3">
+            <div className="text-[10px] font-bold uppercase tracking-widest text-[var(--color-text-tertiary)]">
+              {t('permMode.executionPermissions')}
+            </div>
           </div>
-          {PERMISSION_ITEMS.map((item) => {
-            const ItemIcon = item.icon
-            return (
-              <button
-                key={item.value}
-                onClick={() => {
-                  if (item.value === 'bypassPermissions') {
+          <div className="space-y-1 p-2">
+            {PERMISSION_ITEMS.map((item) => {
+              const ItemIcon = item.icon
+              const isSelected = item.value === currentMode
+              const accent = MODE_ACCENTS[item.value]
+              return (
+                <button
+                  key={item.value}
+                  onClick={() => {
+                    if (item.value === 'bypassPermissions') {
+                      setOpen(false)
+                      setConfirmDialog(true)
+                      return
+                    }
+                    if (isControlled) {
+                      onChange?.(item.value)
+                    } else {
+                      void setPermissionMode(item.value)
+                      if (activeTabId) setSessionPermissionMode(activeTabId, item.value)
+                    }
                     setOpen(false)
-                    setConfirmDialog(true)
-                    return
-                  }
-                  if (isControlled) {
-                    onChange?.(item.value)
-                  } else {
-                    void setPermissionMode(item.value)
-                    if (activeTabId) setSessionPermissionMode(activeTabId, item.value)
-                  }
-                  setOpen(false)
-                }}
-                className="w-full flex items-start gap-3 px-4 py-3 text-left transition-colors hover:text-[var(--color-text-primary)]"
-              >
-                <span className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center ${item.color || 'text-[var(--color-text-tertiary)]'}`}>
-                  <ItemIcon size={20} strokeWidth={2} />
-                </span>
-                <div className="flex-1 min-w-0">
-                  <div className="text-sm font-semibold text-[var(--color-text-primary)]">{item.label}</div>
-                  <div className="text-xs text-[var(--color-text-tertiary)] mt-0.5">{item.description}</div>
-                </div>
-                {item.value === currentMode && (
-                  <CircleCheck size={18} strokeWidth={2.2} className="mt-0.5 shrink-0 text-[var(--color-brand)]" />
-                )}
-              </button>
-            )
-          })}
+                  }}
+                  className={[
+                    'w-full rounded-2xl border px-4 py-3 text-left transition-all',
+                    isSelected
+                      ? accent?.selected ?? 'border-[var(--color-brand)]/16 bg-[var(--color-primary-fixed)]'
+                      : `border-transparent ${accent?.hover ?? 'hover:bg-[var(--color-surface-hover)]'}`,
+                  ].join(' ')}
+                >
+                  <div className="flex items-start gap-3">
+                    <span className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--color-surface-container-low)] ${accent?.icon ?? item.color ?? 'text-[var(--color-text-tertiary)]'}`}>
+                      <ItemIcon size={18} strokeWidth={2} />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="text-sm font-semibold text-[var(--color-text-primary)]">{item.label}</div>
+                        {isSelected && (
+                          <CircleCheck size={18} strokeWidth={2.2} className="shrink-0 text-[var(--color-brand)]" />
+                        )}
+                      </div>
+                      <div className="mt-1 text-xs leading-5 text-[var(--color-text-tertiary)]">{item.description}</div>
+                    </div>
+                  </div>
+                </button>
+              )
+            })}
+          </div>
         </div>
       )}
 
@@ -167,8 +202,19 @@ export function PermissionModeSelector({ value, onChange }: Props = {}) {
             <h2 className="text-[22px] font-bold leading-tight text-[var(--color-text-primary)]">
               {t('permMode.enableBypassTitle')}
             </h2>
+            <p className="mt-2 text-sm text-[var(--color-text-tertiary)]">
+              {t('permMode.enableBypassSubtitle')}
+            </p>
             <div className="mt-4 space-y-4 text-sm leading-6 text-[var(--color-text-secondary)]">
               <p>{t('permMode.enableBypassBody')}</p>
+              <div className="rounded-2xl border border-[var(--color-error)]/12 bg-[var(--color-error-container)]/18 p-4">
+                <div className="text-sm font-semibold text-[var(--color-error)]">{t('permMode.bypass')}</div>
+                <div className="mt-2 space-y-1 text-sm text-[var(--color-text-secondary)]">
+                  <p>{t('permMode.permReadWrite')}</p>
+                  <p>{t('permMode.permShell')}</p>
+                  <p>{t('permMode.permPackages')}</p>
+                </div>
+              </div>
               <p>{t('permMode.enableBypassWarning')}</p>
             </div>
 

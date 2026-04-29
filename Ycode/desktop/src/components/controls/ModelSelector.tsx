@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from 'react'
+import { CircleCheck, ChevronDown } from 'lucide-react'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { useTranslation } from '../../i18n'
 import type { EffortLevel } from '../../types/settings'
@@ -18,7 +19,14 @@ type Props = {
 
 export function ModelSelector({ value, onChange }: Props = {}) {
   const t = useTranslation()
-  const { currentModel: storeModel, availableModels, effortLevel, setModel, setEffort } = useSettingsStore()
+  const {
+    currentModel: storeModel,
+    availableModels,
+    effortLevel,
+    activeProviderName,
+    setModel,
+    setEffort,
+  } = useSettingsStore()
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
 
@@ -60,21 +68,29 @@ export function ModelSelector({ value, onChange }: Props = {}) {
     <div ref={ref} className="relative">
       <button
         onClick={() => setOpen(!open)}
-        className="flex items-center gap-1.5 px-2.5 py-1.5 bg-[var(--color-surface-container-low)] hover:bg-[var(--color-surface-hover)] rounded-full text-xs font-medium text-[var(--color-text-secondary)] transition-colors"
+        aria-expanded={open}
+        className="flex max-w-[240px] items-center gap-1.5 rounded-full border border-[var(--color-border)]/75 bg-[var(--color-surface-container-low)] px-2.5 py-1.5 text-xs font-medium text-[var(--color-text-secondary)] transition-all hover:border-[var(--color-border)] hover:bg-[var(--color-surface-hover)]"
       >
-        <span className="material-symbols-outlined text-[15px] text-[var(--color-brand)] font-light">auto_awesome</span>
-        <span>{selectedModel?.name ?? t('model.selectModel')}</span>
-        <span className="material-symbols-outlined text-[13px] font-light">expand_more</span>
+        <span className="material-symbols-outlined shrink-0 text-[15px] text-[var(--color-brand)] font-light">auto_awesome</span>
+        <span className="truncate">{selectedModel?.name ?? t('model.selectModel')}</span>
+        <ChevronDown size={14} strokeWidth={2} className="shrink-0 text-[var(--color-text-tertiary)]" />
       </button>
 
       {open && (
-        <div className="absolute right-0 bottom-full mb-2 w-[340px] rounded-xl bg-[var(--color-surface-container-lowest)] border border-[var(--color-border)] shadow-[var(--shadow-dropdown)] z-50">
+        <div className="absolute right-0 bottom-full z-50 mb-2 w-[320px] overflow-hidden rounded-[20px] border border-[var(--color-surface-glass-border)] bg-[var(--color-surface-glass)] shadow-[var(--shadow-dropdown)] backdrop-blur-xl">
           {/* Models */}
-          <div className="p-3">
-            <div className="text-[10px] font-bold uppercase tracking-widest text-[var(--color-text-tertiary)] mb-2 px-1">
+          <div className="border-b border-[var(--color-border)]/70 bg-[var(--color-surface-container-low)]/68 px-4 py-3">
+            <div className="text-[10px] font-bold uppercase tracking-widest text-[var(--color-text-tertiary)]">
               {t('model.configuration')}
             </div>
-            <div className="space-y-1">
+            {activeProviderName && (
+              <div className="mt-1 text-xs text-[var(--color-text-tertiary)]">
+                {activeProviderName}
+              </div>
+            )}
+          </div>
+          <div className="p-2">
+            <div className="max-h-[320px] space-y-1 overflow-y-auto pr-1">
               {availableModels.map((model) => {
                 const isSelected = model.id === selectedModel?.id
                 return (
@@ -89,32 +105,24 @@ export function ModelSelector({ value, onChange }: Props = {}) {
                       setOpen(false)
                     }}
                     className={`
-                      w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-left transition-colors
+                      w-full rounded-2xl border px-3 py-2.5 text-left transition-all
                       ${isSelected
-                        ? 'bg-[var(--color-primary-fixed)] border border-[var(--color-brand)]/20'
-                        : 'hover:bg-[var(--color-surface-hover)]'
+                        ? 'border-[var(--color-brand)]/18 bg-[var(--color-primary-fixed)]'
+                        : 'border-transparent hover:bg-[var(--color-surface-hover)]'
                       }
                     `}
                   >
-                    {/* Radio button */}
-                    <div className={`w-4 h-4 rounded-full border-2 flex items-center justify-center flex-shrink-0 ${
-                      isSelected
-                        ? 'border-[var(--color-brand)]'
-                        : 'border-[var(--color-text-tertiary)]'
-                    }`}>
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <span className="material-symbols-outlined shrink-0 text-[16px] text-[var(--color-text-secondary)]">
+                          {getModelIcon(model.id)}
+                        </span>
+                        <div className="min-w-0 truncate text-sm font-medium text-[var(--color-text-primary)]">
+                          {model.name}
+                        </div>
+                      </div>
                       {isSelected && (
-                        <div className="w-2 h-2 rounded-full bg-[var(--color-brand)]" />
-                      )}
-                    </div>
-
-                    <span className="material-symbols-outlined text-[18px] text-[var(--color-text-secondary)]">
-                      {getModelIcon(model.id)}
-                    </span>
-
-                    <div className="flex-1 min-w-0">
-                      <div className="text-sm font-semibold text-[var(--color-text-primary)]">{model.name}</div>
-                      {model.description && (
-                        <div className="text-[10px] text-[var(--color-text-tertiary)] mt-0.5 truncate">{model.description}</div>
+                        <CircleCheck size={18} strokeWidth={2.2} className="shrink-0 text-[var(--color-brand)]" />
                       )}
                     </div>
                   </button>
@@ -124,31 +132,33 @@ export function ModelSelector({ value, onChange }: Props = {}) {
           </div>
 
           {/* Effort — hidden in controlled mode (not relevant for task creation) */}
-          {!isControlled && <div className="border-t border-[var(--color-border)] p-3">
-            <div className="text-[10px] font-bold uppercase tracking-widest text-[var(--color-text-tertiary)] mb-2 px-1">
-              {t('model.effort')}
+          {!isControlled && (
+            <div className="border-t border-[var(--color-border)]/70 p-3">
+              <div className="mb-2 px-1 text-[10px] font-bold uppercase tracking-widest text-[var(--color-text-tertiary)]">
+                {t('model.effort')}
+              </div>
+              <div className="grid grid-cols-4 gap-1.5">
+                {EFFORT_OPTIONS.map((opt) => {
+                  const isSelected = opt.value === effortLevel
+                  return (
+                    <button
+                      key={opt.value}
+                      onClick={() => { setEffort(opt.value); setOpen(false) }}
+                      className={`
+                        rounded-xl border px-2 py-2 text-center text-xs font-semibold transition-all
+                        ${isSelected
+                          ? 'border-[var(--color-brand)] bg-[var(--color-brand)] text-white shadow-[var(--shadow-button-primary)]'
+                          : 'border-[var(--color-border)]/70 bg-[var(--color-surface-container-low)] text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-hover)]'
+                        }
+                      `}
+                    >
+                      {opt.label}
+                    </button>
+                  )
+                })}
+              </div>
             </div>
-            <div className="grid grid-cols-4 gap-1.5">
-              {EFFORT_OPTIONS.map((opt) => {
-                const isSelected = opt.value === effortLevel
-                return (
-                  <button
-                    key={opt.value}
-                    onClick={() => { setEffort(opt.value); setOpen(false) }}
-                    className={`
-                      py-2 rounded-lg text-xs font-semibold transition-colors text-center
-                      ${isSelected
-                        ? 'bg-[var(--color-brand)] text-white'
-                        : 'bg-[var(--color-surface-container-high)] text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-hover)]'
-                      }
-                    `}
-                  >
-                    {opt.label}
-                  </button>
-                )
-              })}
-            </div>
-          </div>}
+          )}
         </div>
       )}
     </div>

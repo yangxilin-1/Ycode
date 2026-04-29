@@ -1032,3 +1032,26 @@ main: model loaded
 main: server is listening on http://127.0.0.1:8012
 main: starting the main loop...
 srv  update_slots: all slots are idle
+srv  params_from_: Chat format: peg-gemma4
+slot get_availabl: id  0 | task -1 | selected slot by LRU, t_last = -1
+srv  get_availabl: updating prompt cache
+srv          load:  - looking for better prompt, base f_keep = -1.000, sim = 0.000
+srv        update:  - cache state: 0 prompts, 0.000 MiB (limits: 8192.000 MiB, 16384 tokens, 8589934592 est)
+srv  get_availabl: prompt cache update took 0.05 ms
+slot launch_slot_: id  0 | task -1 | sampler chain: logits -> ?penalties -> ?dry -> ?top-n-sigma -> top-k -> ?typical -> top-p -> min-p -> ?xtc -> ?temp-ext -> dist 
+slot launch_slot_: id  0 | task 0 | processing task, is_child = 0
+slot update_slots: id  0 | task 0 | new prompt, n_ctx_slot = 16384, n_keep = 0, task.n_tokens = 15
+slot update_slots: id  0 | task 0 | n_tokens = 0, memory_seq_rm [0, end)
+slot update_slots: id  0 | task 0 | prompt processing progress, n_tokens = 11, batch.n_tokens = 11, progress = 0.733333
+slot update_slots: id  0 | task 0 | n_tokens = 11, memory_seq_rm [11, end)
+reasoning-budget: activated, budget=2147483647 tokens
+reasoning-budget: deactivated (natural end)
+slot init_sampler: id  0 | task 0 | init sampler, took 0.18 ms, tokens: text = 15, total = 15
+slot update_slots: id  0 | task 0 | prompt processing done, n_tokens = 15, batch.n_tokens = 4
+slot print_timing: id  0 | task 0 | 
+prompt eval time =     198.64 ms /    15 tokens (   13.24 ms per token,    75.51 tokens per second)
+       eval time =     101.01 ms /     8 tokens (   12.63 ms per token,    79.20 tokens per second)
+      total time =     299.64 ms /    23 tokens
+slot      release: id  0 | task 0 | stop processing: n_tokens = 22, truncated = 0
+srv  update_slots: all slots are idle
+srv  log_server_r: done request: POST /v1/chat/completions 127.0.0.1 200
