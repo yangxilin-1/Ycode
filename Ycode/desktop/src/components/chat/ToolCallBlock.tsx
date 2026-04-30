@@ -165,6 +165,22 @@ export function ToolCallBlock({ toolName, toolUseId, input, result, compact = fa
     rollbackPatch(activeSessionId, toolUseId, reversePatch)
   }
   const actionLabel = getToolActionLabel(toolName, result?.isError === true, Boolean(result), t, obj)
+  const rowClassName = compact
+    ? 'group/tool flex min-h-7 w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12px] transition-colors hover:bg-[var(--color-surface-hover)]/55 hover:text-[var(--color-text-primary)]'
+    : 'group/tool inline-flex min-h-7 max-w-full items-center gap-2 px-0.5 py-1 text-left text-[12px] transition-colors hover:text-[var(--color-text-primary)]'
+  const targetClassName = compact
+    ? 'min-w-0 flex-1 truncate text-[11px] text-[var(--color-text-tertiary)]'
+    : 'min-w-0 max-w-[360px] truncate text-[11px] text-[var(--color-text-tertiary)]'
+  const outputClassName = compact
+    ? `min-w-0 max-w-[45%] truncate text-[10px] ${
+        result?.isError ? 'text-[var(--color-error)]' : 'text-[var(--color-text-tertiary)]'
+      }`
+    : `shrink-0 text-[10px] ${
+        result?.isError ? 'text-[var(--color-error)]' : 'text-[var(--color-text-tertiary)]'
+      }`
+  const detailClassName = compact
+    ? 'ml-6 mt-1 space-y-2 border-l border-[var(--color-border)]/50 px-3 py-2'
+    : 'ml-7 space-y-2.5 border-l border-[var(--color-border)]/60 px-3 py-2.5'
 
   return (
     <div className={compact ? 'mb-0' : 'mb-2'}>
@@ -175,21 +191,17 @@ export function ToolCallBlock({ toolName, toolUseId, input, result, compact = fa
             setExpanded((value) => !value)
           }
         }}
-        className="group/tool inline-flex min-h-7 max-w-full items-center gap-2 px-0.5 py-1 text-left text-[12px] transition-colors hover:text-[var(--color-text-primary)]"
+        className={rowClassName}
       >
         <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full ${
           result?.isError
             ? 'text-[var(--color-error)]'
             : result
-              ? 'text-[var(--color-success)]'
+              ? 'text-[var(--color-text-tertiary)]'
               : 'text-[var(--color-brand)]'
         }`}>
-          {result ? (
-            result.isError ? (
-              <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9" /><line x1="15" y1="9" x2="9" y2="15" /><line x1="9" y1="9" x2="15" y2="15" /></svg>
-            ) : (
-              <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12" /></svg>
-            )
+          {result?.isError ? (
+            <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9" /><line x1="15" y1="9" x2="9" y2="15" /><line x1="9" y1="9" x2="15" y2="15" /></svg>
           ) : (
             <ToolIcon name={icon} />
           )}
@@ -198,24 +210,18 @@ export function ToolCallBlock({ toolName, toolUseId, input, result, compact = fa
           {actionLabel}
         </span>
         {filePath ? (
-          <span className="min-w-0 max-w-[360px] truncate text-[11px] text-[var(--color-text-tertiary)]">
+          <span className={targetClassName}>
             {filePath.split('/').pop()}
           </span>
         ) : summary ? (
-          <span className="min-w-0 max-w-[360px] truncate text-[11px] text-[var(--color-text-tertiary)]">
+          <span className={targetClassName}>
             {summary}
           </span>
         ) : (
-          null
+          compact ? <span className="min-w-0 flex-1" /> : null
         )}
         {result && outputSummary && (
-          <span
-            className={`shrink-0 text-[10px] ${
-              result.isError
-                ? 'text-[var(--color-error)]'
-                : 'text-[var(--color-text-tertiary)]'
-            }`}
-          >
+          <span className={outputClassName}>
             {outputSummary}
           </span>
         )}
@@ -225,7 +231,7 @@ export function ToolCallBlock({ toolName, toolUseId, input, result, compact = fa
       </button>
 
       {expandable && expanded && (
-        <div className="ml-7 space-y-2.5 border-l border-[var(--color-border)]/60 px-3 py-2.5">
+        <div className={detailClassName}>
           {canRollback && (
             <div className="flex justify-end">
               <button

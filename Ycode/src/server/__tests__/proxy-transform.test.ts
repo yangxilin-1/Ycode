@@ -252,6 +252,33 @@ describe('openaiChatToAnthropic', () => {
     }
   })
 
+  test('tool_calls response accepts object arguments from local providers', () => {
+    const res: OpenAIChatResponse = {
+      id: 'chatcmpl-obj',
+      object: 'chat.completion',
+      created: 1234567890,
+      model: 'local-model',
+      choices: [{
+        index: 0,
+        message: {
+          role: 'assistant',
+          content: null,
+          tool_calls: [{
+            id: 'call_1',
+            type: 'function',
+            function: { name: 'write_file', arguments: { file_path: 'index.html', content: '<main />' } },
+          }],
+        },
+        finish_reason: 'tool_calls',
+      }],
+    }
+    const result = openaiChatToAnthropic(res, 'local-model')
+    expect(result.content[0].type).toBe('tool_use')
+    if (result.content[0].type === 'tool_use') {
+      expect(result.content[0].input).toEqual({ file_path: 'index.html', content: '<main />' })
+    }
+  })
+
   test('finish_reason mapping', () => {
     const make = (reason: string) => ({
       id: 'x', object: 'chat.completion', created: 0, model: 'gpt-4',

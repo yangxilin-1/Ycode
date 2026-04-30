@@ -423,9 +423,25 @@ export const en = {
 
   // ─── Thinking Block ──────────────────────────────────────
   'thinking.label': 'Thinking',
-  'processGroup.title': 'Process',
+  'processGroup.title': 'Activity',
   'processGroup.thinkingCount': '{count} thinking steps',
   'processGroup.toolCount': '{count} tool calls',
+  'processGroup.completed': 'done',
+  'processGroup.running': 'running',
+  'processGroup.failed': 'failed',
+  'processGroup.stepCount': '{count} steps',
+  'processGroup.wroteFiles': 'wrote {count} files',
+  'processGroup.changedFiles': 'changed {count} files',
+  'processGroup.readFiles': 'read {count} files',
+  'processGroup.ranCommands': 'ran {count} commands',
+  'processGroup.searched': 'searched {count} times',
+  'processGroup.updatedTasks': 'updated {count} tasks',
+  'processGroup.usedAgents': 'used {count} agents',
+  'processGroup.writeTarget': 'wrote {target}',
+  'processGroup.editTarget': 'edited {target}',
+  'processGroup.readTarget': 'read {target}',
+  'processGroup.updateTasks': 'updated tasks',
+  'processGroup.searchTarget': 'searched {target}',
 
   // ─── Tool Calls ──────────────────────────────────────
   'tool.errorOutput': 'Error Output',
@@ -444,6 +460,13 @@ export const en = {
   'tool.rollbackPatch': 'Rollback',
   'tool.showLess': 'Show less',
   'tool.showMore': 'Show {count} more characters',
+  'changes.title': '{count} files changed',
+  'changes.rollback': 'Undo',
+  'changes.review': 'Review',
+  'changes.noDiff': 'No diff is available for this file.',
+  'changes.noVisibleChanges': 'No visible code changes.',
+  'changes.lineCount': '{count} lines',
+  'changes.unchangedLines': '{count} unchanged lines',
 
   // ─── Tool Group Verbs ──────────────────────────────────────
   'toolGroup.readOne': 'Read 1 file',
@@ -738,6 +761,7 @@ export const en = {
   'error.PROVIDER_REQUEST_FAILED': 'The model provider request failed. Check the selected model, API URL, and key, then try again.',
   'error.INVALID_MODEL_ID': 'The selected model is not available. Choose a supported model in Settings and try again.',
   'error.PROVIDER_AUTH_FAILED': 'Provider authentication failed. Check the API key or sign in again.',
+  'error.API_TIMEOUT': 'The model request timed out. Try again later, or increase API_TIMEOUT_MS.',
   'error.DESKTOP_RUNTIME_ERROR': 'The desktop runtime failed while processing this request.',
 
   // ─── Server Status Verbs ──────────────────────────────────────

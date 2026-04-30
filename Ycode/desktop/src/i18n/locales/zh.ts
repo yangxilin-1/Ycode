@@ -425,9 +425,25 @@ export const zh: Record<TranslationKey, string> = {
 
   // ─── Thinking Block ──────────────────────────────────────
   'thinking.label': '思考中',
-  'processGroup.title': '执行过程',
+  'processGroup.title': '处理',
   'processGroup.thinkingCount': '{count} 次思考',
   'processGroup.toolCount': '{count} 个工具调用',
+  'processGroup.completed': '完成',
+  'processGroup.running': '进行中',
+  'processGroup.failed': '失败',
+  'processGroup.stepCount': '{count} 个步骤',
+  'processGroup.wroteFiles': '写入 {count} 个文件',
+  'processGroup.changedFiles': '修改 {count} 个文件',
+  'processGroup.readFiles': '读取 {count} 个文件',
+  'processGroup.ranCommands': '执行 {count} 条命令',
+  'processGroup.searched': '搜索 {count} 次',
+  'processGroup.updatedTasks': '更新 {count} 个任务',
+  'processGroup.usedAgents': '使用 {count} 个代理',
+  'processGroup.writeTarget': '写入 {target}',
+  'processGroup.editTarget': '修改 {target}',
+  'processGroup.readTarget': '读取 {target}',
+  'processGroup.updateTasks': '更新任务',
+  'processGroup.searchTarget': '搜索 {target}',
 
   // ─── Tool Calls ──────────────────────────────────────
   'tool.errorOutput': '错误输出',
@@ -446,6 +462,13 @@ export const zh: Record<TranslationKey, string> = {
   'tool.rollbackPatch': '回滚',
   'tool.showLess': '收起',
   'tool.showMore': '展开 {count} 个字符',
+  'changes.title': '{count} 个文件已更改',
+  'changes.rollback': '撤销',
+  'changes.review': '审查',
+  'changes.noDiff': '这个文件没有可用的 diff。',
+  'changes.noVisibleChanges': '没有可显示的代码修改。',
+  'changes.lineCount': '{count} 行',
+  'changes.unchangedLines': '{count} 行未修改',
 
   // ─── Tool Group Verbs ──────────────────────────────────────
   'toolGroup.readOne': '读取了 1 个文件',
@@ -740,6 +763,7 @@ export const zh: Record<TranslationKey, string> = {
   'error.PROVIDER_REQUEST_FAILED': '模型服务商请求失败。请检查当前模型、接口地址和 API 密钥后重试。',
   'error.INVALID_MODEL_ID': '当前模型不可用。请在设置里选择该服务商支持的模型后重试。',
   'error.PROVIDER_AUTH_FAILED': '模型服务商认证失败。请检查 API 密钥，或重新登录。',
+  'error.API_TIMEOUT': '模型请求超时。请稍后重试，或把 API_TIMEOUT_MS 调大。',
   'error.DESKTOP_RUNTIME_ERROR': '桌面运行时处理这次请求失败。',
 
   // ─── Server Status Verbs ──────────────────────────────────────

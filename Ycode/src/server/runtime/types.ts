@@ -39,6 +39,7 @@ export type RuntimeProviderSnapshot = {
   baseUrl: string
   model: string
   auth: ProviderAuth
+  apiTimeoutMs?: number
   createdAt: string
 }
 

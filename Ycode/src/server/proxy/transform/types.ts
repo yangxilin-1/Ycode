@@ -23,7 +23,7 @@ export type OpenAIToolCall = {
   type: 'function'
   function: {
     name: string
-    arguments: string
+    arguments: unknown
   }
 }
 
@@ -90,7 +90,7 @@ export type OpenAIChatStreamChunk = {
         type?: string
         function?: {
           name?: string
-          arguments?: string
+          arguments?: unknown
         }
       }>
     }

@@ -124,6 +124,25 @@ describe('openaiChatStreamToAnthropic', () => {
     expect((msgDelta.data.delta as Record<string, unknown>).stop_reason).toBe('tool_use')
   })
 
+  test('tool call streaming accepts object arguments from local providers', async () => {
+    const sseChunks = [
+      'data: {"id":"c_obj","object":"chat.completion.chunk","created":0,"model":"local-model","choices":[{"index":0,"delta":{"role":"assistant","content":null},"finish_reason":null}]}\n\n',
+      'data: {"id":"c_obj","object":"chat.completion.chunk","created":0,"model":"local-model","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"write_file","arguments":{"file_path":"index.html","content":"<main />"}}}]},"finish_reason":null}]}\n\n',
+      'data: {"id":"c_obj","object":"chat.completion.chunk","created":0,"model":"local-model","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}\n\n',
+      'data: [DONE]\n\n',
+    ]
+
+    const events = await collectSse(openaiChatStreamToAnthropic(makeStream(sseChunks), 'local-model'))
+    const jsonDelta = events.find(
+      (e) => e.event === 'content_block_delta' && (e.data.delta as Record<string, unknown>)?.type === 'input_json_delta',
+    )
+    expect(jsonDelta).toBeDefined()
+    expect(JSON.parse((jsonDelta!.data.delta as Record<string, unknown>).partial_json as string)).toEqual({
+      file_path: 'index.html',
+      content: '<main />',
+    })
+  })
+
   test('empty stream (just DONE)', async () => {
     const upstream = makeStream(['data: [DONE]\n\n'])
     const anthropicStream = openaiChatStreamToAnthropic(upstream, 'gpt-4')

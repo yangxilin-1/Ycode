@@ -147,6 +147,7 @@ const MAX_COMMAND_OUTPUT = 24_000
 const DEFAULT_WEB_SEARCH_RESULTS = 5
 const MAX_WEB_FETCH_CHARS = 12_000
 const MAX_TODOS = 50
+const MAX_LINE_DIFF_CELLS = 750_000
 
 type PatchLine = {
   type: 'context' | 'add' | 'remove'
@@ -175,6 +176,11 @@ type PreparedPatchWrite = {
   additions: number
   deletions: number
   operation: PatchAuditFile['operation']
+}
+
+type LineDiffPart = {
+  type: 'equal' | 'add' | 'remove'
+  text: string
 }
 
 export class ToolRuntime {
@@ -223,6 +229,14 @@ export class ToolRuntime {
     ]
   }
 
+  normalizeToolCall(toolName: string, input: unknown): { toolName: string; input: Record<string, unknown> } {
+    const normalizedToolName = normalizeToolName(toolName)
+    return {
+      toolName: normalizedToolName,
+      input: normalizeToolInput(normalizedToolName, input),
+    }
+  }
+
   async getSystemHints(workDir: string): Promise<string[]> {
     return [
       getTodoSystemHint(),
@@ -237,17 +251,18 @@ export class ToolRuntime {
   }
 
   getRisk(toolName: string): ToolRisk | null {
+    const normalizedToolName = normalizeToolName(toolName)
     if (toolName === this.skillRuntime.getDefinition().name) {
       return this.skillRuntime.getDefinition().risk
     }
     if (toolName === this.agentRuntime.getDefinition().name) {
       return this.agentRuntime.getDefinition().risk
     }
-    if (this.mcpRuntime.hasTool(toolName)) {
-      return this.mcpRuntime.getRisk(toolName)
+    if (this.mcpRuntime.hasTool(normalizedToolName)) {
+      return this.mcpRuntime.getRisk(normalizedToolName)
     }
-    return this.tools.find((tool) => tool.definition.name === toolName)?.definition.risk
-      ?? this.computerUse.getRisk(toolName)
+    return this.tools.find((tool) => tool.definition.name === normalizedToolName)?.definition.risk
+      ?? this.computerUse.getRisk(normalizedToolName)
   }
 
   async execute(
@@ -255,29 +270,37 @@ export class ToolRuntime {
     input: unknown,
     context: ToolExecutionContext,
   ): Promise<ToolExecutionResult> {
-    const preHook = await this.hookRuntime.runPreToolUse({ toolName, input, context }).catch((err) => ({
+    const normalized = this.normalizeToolCall(toolName, input)
+    const preHook = await this.hookRuntime.runPreToolUse({
+      toolName: normalized.toolName,
+      input: normalized.input,
+      context,
+    }).catch((err) => ({
       blocked: `PreToolUse hook failed: ${err instanceof Error ? err.message : String(err)}`,
     }))
     if (preHook.blocked) {
       return {
-        content: `Hook blocked ${toolName}: ${preHook.blocked}`,
+        content: `Hook blocked ${normalized.toolName}: ${preHook.blocked}`,
         isError: true,
         metadata: { summary: 'Hook blocked tool' },
       }
     }
 
-    const effectiveInput = preHook.updatedInput ?? input
-    const result = await this.executeCore(toolName, effectiveInput, context)
+    const effective = this.normalizeToolCall(
+      normalized.toolName,
+      preHook.updatedInput ?? normalized.input,
+    )
+    const result = await this.executeCore(effective.toolName, effective.input, context)
     const postHook = result.isError
       ? await this.hookRuntime.runPostToolUseFailure({
-          toolName,
-          input: effectiveInput,
+          toolName: effective.toolName,
+          input: effective.input,
           result,
           context,
         }).catch(() => ({}))
       : await this.hookRuntime.runPostToolUse({
-          toolName,
-          input: effectiveInput,
+          toolName: effective.toolName,
+          input: effective.input,
           result,
           context,
         }).catch(() => ({}))
@@ -290,6 +313,7 @@ export class ToolRuntime {
     input: unknown,
     context: ToolExecutionContext,
   ): Promise<ToolExecutionResult> {
+    toolName = normalizeToolName(toolName)
     if (toolName === this.skillRuntime.getDefinition().name) {
       const startedAt = Date.now()
       try {
@@ -548,15 +572,35 @@ export class ToolRuntime {
         const filePath = requireString(obj.file_path, 'file_path')
         const content = requireString(obj.content, 'content')
         const absolute = await resolveInsideProject(context.workDir, filePath, { mustExist: false })
+        const existed = await fs.stat(absolute).then((stat) => stat.isFile()).catch(() => false)
+        const originalContent = existed ? await fs.readFile(absolute, 'utf-8') : null
         await fs.mkdir(path.dirname(absolute), { recursive: true })
         await fs.writeFile(absolute, content, 'utf-8')
         const bytes = Buffer.byteLength(content, 'utf-8')
         const lineCount = countLines(content)
+        const relative = toProjectRelative(context.workDir, absolute)
+        const diffStats = originalContent === null
+          ? { additions: countChangedLines(content), deletions: 0 }
+          : countLineDiffChanges(originalContent, content)
+        const prepared: PreparedPatchWrite[] = [{
+          absolute,
+          relative,
+          originalContent,
+          content,
+          additions: diffStats.additions,
+          deletions: diffStats.deletions,
+          operation: originalContent === null ? 'create' : 'modify',
+        }]
+        const patchAudit = buildPatchAudit(buildReviewPatch(prepared), prepared)
         return {
-          content: `Wrote ${bytes} bytes to ${toProjectRelative(context.workDir, absolute)}.`,
+          content: `Wrote ${bytes} bytes to ${relative}.`,
           metadata: {
             summary: lineCount === 1 ? '1 line written' : `${lineCount} lines written`,
-            filePath: toProjectRelative(context.workDir, absolute),
+            filePath: relative,
+            files: [relative],
+            additions: diffStats.additions,
+            deletions: diffStats.deletions,
+            patch: patchAudit,
             bytes,
             lines: lineCount,
           },
@@ -600,11 +644,27 @@ export class ToolRuntime {
           ? current.split(oldString).join(newString)
           : current.replace(oldString, newString)
         await fs.writeFile(absolute, updated, 'utf-8')
+        const relative = toProjectRelative(context.workDir, absolute)
+        const diffStats = countLineDiffChanges(current, updated)
+        const prepared: PreparedPatchWrite[] = [{
+          absolute,
+          relative,
+          originalContent: current,
+          content: updated,
+          additions: diffStats.additions,
+          deletions: diffStats.deletions,
+          operation: 'modify',
+        }]
+        const patchAudit = buildPatchAudit(buildReviewPatch(prepared), prepared)
         return {
           content: `Updated ${filePath} (${occurrences} replacement${occurrences === 1 ? '' : 's'}).`,
           metadata: {
             summary: occurrences === 1 ? '1 replacement' : `${occurrences} replacements`,
-            filePath: toProjectRelative(context.workDir, absolute),
+            filePath: relative,
+            files: [relative],
+            additions: diffStats.additions,
+            deletions: diffStats.deletions,
+            patch: patchAudit,
             occurrences,
           },
         }
@@ -1163,6 +1223,14 @@ function textToPatchLines(value: string): string[] {
   return value.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n')
 }
 
+function textToComparableLines(value: string): string[] {
+  if (!value) return []
+  const normalized = value.replace(/\r\n/g, '\n').replace(/\r/g, '\n')
+  return normalized.endsWith('\n')
+    ? normalized.slice(0, -1).split('\n')
+    : normalized.split('\n')
+}
+
 function patchLinesToText(lines: string[]): string {
   return lines.join('\n')
 }
@@ -1214,6 +1282,62 @@ function buildReversePatch(writes: PreparedPatchWrite[]): string {
       })
     })
     .join('\n')
+}
+
+function buildReviewPatch(writes: PreparedPatchWrite[]): string {
+  return writes
+    .map((write) => {
+      if (write.operation === 'create' || write.operation === 'delete') {
+        return buildWholeFilePatch({
+          oldPath: write.originalContent === null ? null : write.relative,
+          oldContent: write.originalContent,
+          newPath: write.content === null ? null : write.relative,
+          newContent: write.content,
+        })
+      }
+
+      return buildLineDiffPatch(write.relative, write.originalContent ?? '', write.content ?? '')
+    })
+    .join('\n')
+}
+
+function buildLineDiffPatch(relativePath: string, oldContent: string, newContent: string): string {
+  const oldLines = textToComparableLines(oldContent)
+  const newLines = textToComparableLines(newContent)
+  if (oldLines.length * newLines.length > MAX_LINE_DIFF_CELLS) {
+    return buildWholeFilePatch({
+      oldPath: relativePath,
+      oldContent,
+      newPath: relativePath,
+      newContent,
+    })
+  }
+  const parts = diffLines(oldLines, newLines)
+  const hunkLines: string[] = []
+  let oldCount = 0
+  let newCount = 0
+
+  for (const part of parts) {
+    if (part.type === 'equal') {
+      hunkLines.push(` ${part.text}`)
+      oldCount++
+      newCount++
+    } else if (part.type === 'remove') {
+      hunkLines.push(`-${part.text}`)
+      oldCount++
+    } else {
+      hunkLines.push(`+${part.text}`)
+      newCount++
+    }
+  }
+
+  return [
+    `--- a/${relativePath}`,
+    `+++ b/${relativePath}`,
+    `@@ -${oldLines.length > 0 ? 1 : 0},${oldCount} +${newLines.length > 0 ? 1 : 0},${newCount} @@`,
+    ...hunkLines,
+    '',
+  ].join('\n')
 }
 
 function buildWholeFilePatch(args: {
@@ -1391,6 +1515,80 @@ function asObject(input: unknown): Record<string, unknown> {
   return input && typeof input === 'object' ? input as Record<string, unknown> : {}
 }
 
+function normalizeToolName(toolName: string): string {
+  switch (toolName) {
+    case 'Read':
+      return 'read_file'
+    case 'Write':
+      return 'write_file'
+    case 'Edit':
+      return 'edit_file'
+    case 'Bash':
+    case 'PowerShell':
+      return 'run_command'
+    case 'Glob':
+      return 'list_files'
+    case 'Grep':
+      return 'search_text'
+    default:
+      return toolName
+  }
+}
+
+function normalizeToolInput(toolName: string, input: unknown): Record<string, unknown> {
+  const obj = { ...asObject(input) }
+
+  if (toolName === 'read_file' || toolName === 'write_file' || toolName === 'edit_file') {
+    const filePath = extractStringField(obj, ['file_path', 'filePath', 'filepath', 'path'])
+    if (filePath) obj.file_path = filePath
+  }
+
+  if (toolName === 'write_file') {
+    const content = extractRawStringField(obj, ['content', 'text', 'new_content', 'newContent'])
+    if (content !== undefined) obj.content = content
+  }
+
+  if (toolName === 'edit_file') {
+    const oldString = extractRawStringField(obj, ['old_string', 'oldString', 'old'])
+    const newString = extractRawStringField(obj, ['new_string', 'newString', 'new'])
+    if (oldString !== undefined) obj.old_string = oldString
+    if (newString !== undefined) obj.new_string = newString
+  }
+
+  if (toolName === 'run_command') {
+    const command = extractRawStringField(obj, ['command', 'cmd', 'shell'])
+    if (command !== undefined) obj.command = command
+  }
+
+  return obj
+}
+
+function extractStringField(obj: Record<string, unknown>, keys: string[]): string {
+  for (const key of keys) {
+    const value = extractNestedString(obj[key])
+    if (value) return value.trim()
+  }
+  return ''
+}
+
+function extractRawStringField(obj: Record<string, unknown>, keys: string[]): string | undefined {
+  for (const key of keys) {
+    const value = extractNestedString(obj[key])
+    if (value) return value
+  }
+  return undefined
+}
+
+function extractNestedString(value: unknown): string {
+  if (typeof value === 'string') return value
+  if (!value || typeof value !== 'object') return ''
+  const record = value as Record<string, unknown>
+  for (const key of ['file_path', 'filePath', 'filepath', 'path', 'value', 'name']) {
+    if (typeof record[key] === 'string') return record[key] as string
+  }
+  return ''
+}
+
 function parseTodosInput(input: unknown): TaskWriteInput[] {
   const obj = asObject(input)
   if (!Array.isArray(obj.todos)) throw new Error('todos must be an array.')
@@ -1486,6 +1684,85 @@ function withDuration(
 function countLines(value: string): number {
   if (!value) return 0
   return value.split(/\r?\n/).length
+}
+
+function countChangedLines(value: string): number {
+  if (!value) return 0
+  const normalized = value.replace(/\r\n/g, '\n').replace(/\r/g, '\n')
+  if (!normalized) return 0
+  const withoutTrailingNewline = normalized.endsWith('\n')
+    ? normalized.slice(0, -1)
+    : normalized
+  if (!withoutTrailingNewline) return 0
+  return withoutTrailingNewline.split('\n').length
+}
+
+function countLineDiffChanges(oldContent: string, newContent: string): { additions: number; deletions: number } {
+  const oldLines = textToComparableLines(oldContent)
+  const newLines = textToComparableLines(newContent)
+  if (oldLines.length * newLines.length > MAX_LINE_DIFF_CELLS) {
+    return {
+      additions: countChangedLines(newContent),
+      deletions: countChangedLines(oldContent),
+    }
+  }
+
+  let additions = 0
+  let deletions = 0
+  for (const part of diffLines(oldLines, newLines)) {
+    if (part.type === 'add') additions++
+    if (part.type === 'remove') deletions++
+  }
+  return { additions, deletions }
+}
+
+function diffLines(oldLines: string[], newLines: string[]): LineDiffPart[] {
+  if (oldLines.length === 0) {
+    return newLines.map((text) => ({ type: 'add', text }))
+  }
+  if (newLines.length === 0) {
+    return oldLines.map((text) => ({ type: 'remove', text }))
+  }
+
+  const oldLength = oldLines.length
+  const newLength = newLines.length
+  const table = Array.from({ length: oldLength + 1 }, () => new Uint32Array(newLength + 1))
+
+  for (let oldIndex = oldLength - 1; oldIndex >= 0; oldIndex -= 1) {
+    for (let newIndex = newLength - 1; newIndex >= 0; newIndex -= 1) {
+      table[oldIndex]![newIndex] = oldLines[oldIndex] === newLines[newIndex]
+        ? table[oldIndex + 1]![newIndex + 1]! + 1
+        : Math.max(table[oldIndex + 1]![newIndex]!, table[oldIndex]![newIndex + 1]!)
+    }
+  }
+
+  const parts: LineDiffPart[] = []
+  let oldIndex = 0
+  let newIndex = 0
+  while (oldIndex < oldLength && newIndex < newLength) {
+    if (oldLines[oldIndex] === newLines[newIndex]) {
+      parts.push({ type: 'equal', text: oldLines[oldIndex]! })
+      oldIndex++
+      newIndex++
+    } else if (table[oldIndex + 1]![newIndex]! >= table[oldIndex]![newIndex + 1]!) {
+      parts.push({ type: 'remove', text: oldLines[oldIndex]! })
+      oldIndex++
+    } else {
+      parts.push({ type: 'add', text: newLines[newIndex]! })
+      newIndex++
+    }
+  }
+
+  while (oldIndex < oldLength) {
+    parts.push({ type: 'remove', text: oldLines[oldIndex]! })
+    oldIndex++
+  }
+  while (newIndex < newLength) {
+    parts.push({ type: 'add', text: newLines[newIndex]! })
+    newIndex++
+  }
+
+  return parts
 }
 
 export const toolRuntime = new ToolRuntime()

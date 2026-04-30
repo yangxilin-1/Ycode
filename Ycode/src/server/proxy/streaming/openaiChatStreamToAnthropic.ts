@@ -21,6 +21,7 @@
  */
 
 import type { OpenAIChatStreamChunk } from '../transform/types.js'
+import { stringifyOpenaiToolArguments } from '../transform/openaiToolArguments.js'
 
 // ─── Types ─────────────────────────────────────────────────
 
@@ -421,7 +422,8 @@ function handleToolCalls(delta: DeltaEx, state: StreamState): void {
     const block = state.toolBlocks.get(tcIndex)!
     if (tc.id) block.id = tc.id
     if (tc.function?.name) block.name += tc.function.name
-    if (tc.function?.arguments) block.argsBuffer += tc.function.arguments
+    const argsPart = stringifyOpenaiToolArguments(tc.function?.arguments)
+    if (argsPart) block.argsBuffer += argsPart
 
     // Start tool block once we have id + name
     if (!block.started && block.id && block.name) {
@@ -443,9 +445,9 @@ function handleToolCalls(delta: DeltaEx, state: StreamState): void {
           type: 'input_json_delta', partial_json: block.argsBuffer,
         })
       }
-    } else if (block.started && tc.function?.arguments) {
+    } else if (block.started && argsPart) {
       emitDelta(state, block.anthropicIndex, {
-        type: 'input_json_delta', partial_json: tc.function.arguments,
+        type: 'input_json_delta', partial_json: argsPart,
       })
     }
   }

@@ -19,6 +19,7 @@ type Props = {
   agentTaskNotifications: Record<string, AgentTaskNotification>
   /** When true, the last tool is still executing — show expanded */
   isStreaming?: boolean
+  compact?: boolean
 }
 
 const TOOL_VERBS: Record<string, (count: number, t: (key: TranslationKey, params?: Record<string, string | number>) => string) => string> = {
@@ -78,6 +79,7 @@ export function ToolCallGroup({
   childToolCallsByParent,
   agentTaskNotifications,
   isStreaming,
+  compact = false,
 }: Props) {
   const allAgents = toolCalls.every((toolCall) => isAgentToolName(toolCall.toolName))
 
@@ -89,7 +91,24 @@ export function ToolCallGroup({
         childToolCallsByParent={childToolCallsByParent}
         agentTaskNotifications={agentTaskNotifications}
         isStreaming={isStreaming}
+        compact={compact}
       />
+    )
+  }
+
+  if (compact) {
+    return (
+      <div className="space-y-0.5">
+        {toolCalls.map((toolCall) => (
+          <ToolCallTree
+            key={toolCall.id}
+            toolCall={toolCall}
+            resultMap={resultMap}
+            childToolCallsByParent={childToolCallsByParent}
+            compact
+          />
+        ))}
+      </div>
     )
   }
 
@@ -101,6 +120,7 @@ export function ToolCallGroup({
         toolCall={tc}
         resultMap={resultMap}
         childToolCallsByParent={childToolCallsByParent}
+        compact={compact}
       />
     )
   }
@@ -112,6 +132,7 @@ export function ToolCallGroup({
       childToolCallsByParent={childToolCallsByParent}
       agentTaskNotifications={agentTaskNotifications}
       isStreaming={isStreaming}
+      compact={compact}
     />
   )
 }
@@ -122,6 +143,7 @@ function AgentToolGroup({
   childToolCallsByParent,
   agentTaskNotifications,
   isStreaming,
+  compact = false,
 }: Props) {
   const [expanded, setExpanded] = useState(true)
   const t = useTranslation()
@@ -147,11 +169,13 @@ function AgentToolGroup({
   }, [isStreaming])
 
   return (
-    <div className="mb-3">
+    <div className={compact ? 'mb-0' : 'mb-3'}>
       <button
         type="button"
         onClick={() => setExpanded((value) => !value)}
-        className="flex w-full items-center gap-2 px-0.5 py-1.5 text-left text-[12px] transition-colors hover:text-[var(--color-text-primary)]"
+        className={compact
+          ? 'flex min-h-7 w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12px] transition-colors hover:bg-[var(--color-surface-hover)]/55 hover:text-[var(--color-text-primary)]'
+          : 'flex w-full items-center gap-2 px-0.5 py-1.5 text-left text-[12px] transition-colors hover:text-[var(--color-text-primary)]'}
       >
         <svg className="w-[14px] h-[14px] text-[var(--color-text-tertiary)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
           {expanded ? (<polyline points="18 15 12 9 6 15" />) : (<polyline points="6 9 12 15 18 9" />)}
@@ -168,9 +192,6 @@ function AgentToolGroup({
         {!isAnyRunning && errorPresent && (
           <svg className="w-[14px] h-[14px] text-[var(--color-error)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10" /><line x1="15" y1="9" x2="9" y2="15" /><line x1="9" y1="9" x2="15" y2="15" /></svg>
         )}
-        {!isAnyRunning && !errorPresent && allComplete && (
-          <svg className="w-[14px] h-[14px] text-[var(--color-success)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12" /></svg>
-        )}
         {!isAnyRunning && !errorPresent && !allComplete && !anyStopped && (
           <svg className="w-[14px] h-[14px] text-[var(--color-text-tertiary)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10" /><line x1="12" y1="8" x2="12" y2="12" /><line x1="12" y1="16" x2="12.01" y2="16" /></svg>
         )}
@@ -180,11 +201,11 @@ function AgentToolGroup({
       </button>
 
       {expanded && (
-        <div className="relative mt-3 pl-5">
+        <div className={compact ? 'relative mt-1 pl-4' : 'relative mt-3 pl-5'}>
           <div className="absolute bottom-6 left-[11px] top-4 w-px rounded-full bg-[var(--color-border)]/45" />
-          <div className="space-y-2">
+          <div className={compact ? 'space-y-1' : 'space-y-2'}>
             {toolCalls.map((toolCall) => (
-              <div key={toolCall.id} className="relative pl-7">
+              <div key={toolCall.id} className={compact ? 'relative pl-5' : 'relative pl-7'}>
                 <div className="absolute left-0 top-1/2 -translate-y-1/2">
                   <div className="absolute left-[11px] top-1/2 h-px w-4 -translate-y-1/2 bg-[var(--color-border)]/45" />
                   <div className="absolute left-[8px] top-1/2 h-2.5 w-2.5 -translate-y-1/2 rounded-full border border-[var(--color-border)]/65 bg-[var(--color-surface-container-lowest)] shadow-[0_0_0_2px_var(--color-surface)]" />
@@ -206,7 +227,7 @@ function AgentToolGroup({
 }
 
 /** Separated so the useState hook is never called conditionally. */
-function ToolCallGroupMulti({ toolCalls, resultMap, childToolCallsByParent, isStreaming }: Props) {
+function ToolCallGroupMulti({ toolCalls, resultMap, childToolCallsByParent, isStreaming, compact = false }: Props) {
   const [expanded, setExpanded] = useState(false)
   const t = useTranslation()
   const summary = generateSummary(toolCalls, t)
@@ -221,11 +242,13 @@ function ToolCallGroupMulti({ toolCalls, resultMap, childToolCallsByParent, isSt
   }, [hasNestedToolCalls, isStreaming])
 
   return (
-    <div className="mb-3">
+    <div className={compact ? 'mb-0' : 'mb-3'}>
       <button
         type="button"
         onClick={() => setExpanded((v) => !v)}
-        className="flex w-full items-center gap-2 px-0.5 py-1.5 text-left text-[12px] transition-colors hover:text-[var(--color-text-primary)]"
+        className={compact
+          ? 'flex min-h-7 w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12px] transition-colors hover:bg-[var(--color-surface-hover)]/55 hover:text-[var(--color-text-primary)]'
+          : 'flex w-full items-center gap-2 px-0.5 py-1.5 text-left text-[12px] transition-colors hover:text-[var(--color-text-primary)]'}
       >
         <svg className="w-[14px] h-[14px] text-[var(--color-text-tertiary)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
           {expanded ? (<polyline points="18 15 12 9 6 15" />) : (<polyline points="6 9 12 15 18 9" />)}
@@ -233,9 +256,6 @@ function ToolCallGroupMulti({ toolCalls, resultMap, childToolCallsByParent, isSt
         <span className="flex-1 truncate text-[12px] text-[var(--color-text-secondary)]">
           {summary}
         </span>
-        {!isStreaming && allComplete && !errorPresent && (
-          <svg className="w-[14px] h-[14px] text-[var(--color-success)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12" /></svg>
-        )}
         {!isStreaming && errorPresent && (
           <svg className="w-[14px] h-[14px] text-[var(--color-error)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10" /><line x1="15" y1="9" x2="9" y2="15" /><line x1="9" y1="9" x2="15" y2="15" /></svg>
         )}
@@ -248,7 +268,7 @@ function ToolCallGroupMulti({ toolCalls, resultMap, childToolCallsByParent, isSt
       </button>
 
       {expanded && (
-        <div className="mt-1.5 space-y-1">
+        <div className={compact ? 'mt-1 space-y-0.5' : 'mt-1.5 space-y-1'}>
           {toolCalls.map((tc) => {
             return (
               <ToolCallTree
@@ -256,7 +276,7 @@ function ToolCallGroupMulti({ toolCalls, resultMap, childToolCallsByParent, isSt
                 toolCall={tc}
                 resultMap={resultMap}
                 childToolCallsByParent={childToolCallsByParent}
-                compact
+                compact={compact}
               />
             )
           })}

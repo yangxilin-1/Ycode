@@ -41,9 +41,16 @@ import {
 } from './HookRuntime.js'
 import { buildDesktopIdentityPrompt } from './identityPrompt.js'
 
-const DEFAULT_MAX_TOKENS = 8192
+const DEFAULT_MAX_TOKENS = 32_000
+const MAX_OUTPUT_TOKENS_UPPER_LIMIT = 64_000
+const CAPPED_DEFAULT_MAX_TOKENS = 8_000
+const MAX_OUTPUT_TOKENS_RECOVERY_LIMIT = 3
 const DEFAULT_MAX_TOOL_LOOPS = 8
 const COMPUTER_USE_MAX_TOOL_LOOPS = 24
+const MAX_OUTPUT_TOKENS_RECOVERY_PROMPT =
+  'Output token limit hit. Resume directly - no apology, no recap of what you were doing. Pick up mid-thought if that is where the cut happened. Break remaining work into smaller pieces.'
+const TOOL_INPUT_RECOVERY_PROMPT =
+  'The previous tool call arguments were incomplete or invalid JSON. Retry the tool call with complete valid arguments. If the file content is large, break the work into smaller files or smaller edits.'
 
 type CodeEngineOptions = {
   providerAdapter?: ProviderAdapter
@@ -58,6 +65,7 @@ type ToolCall = {
   id: string
   name: string
   input: Record<string, unknown>
+  inputError?: string
 }
 
 type ToolExecutionResultContent = string | ChatContentBlock[]
@@ -67,6 +75,11 @@ type ActiveToolBlock = {
   name: string
   inputJson: string
   initialInput: Record<string, unknown>
+}
+
+type ParsedToolInput = {
+  input: Record<string, unknown>
+  error?: string
 }
 
 type SyntheticToolCallResult = {
@@ -173,6 +186,7 @@ export class CodeEngine implements ConversationEngine {
       const maxToolLoops = computerUseRouting ? COMPUTER_USE_MAX_TOOL_LOOPS : DEFAULT_MAX_TOOL_LOOPS
       let parentUuid = userUuid
       let loopStart = 0
+      let maxOutputTokensRecoveryCount = 0
 
       const directIntent = resolveComputerUseDirectIntent(expandedContent, toolDefinitions)
       if (directIntent) {
@@ -211,6 +225,50 @@ export class CodeEngine implements ConversationEngine {
         })
 
         if (assistantTurn.failed) return
+
+        const maxOutputStop = isRecoverableMaxOutputStop(assistantTurn.stopReason)
+        const invalidToolInput = this.getRecoverableToolInputError(assistantTurn.toolCalls)
+        if (maxOutputStop || invalidToolInput) {
+          if (maxOutputTokensRecoveryCount >= MAX_OUTPUT_TOKENS_RECOVERY_LIMIT) {
+            yield {
+              type: 'error',
+              code: maxOutputStop ? 'MAX_OUTPUT_TOKENS' : 'INVALID_TOOL_INPUT',
+              message: maxOutputStop
+                ? 'Claude stopped because it reached the output token limit before finishing the response.'
+                : invalidToolInput ||
+                'Claude stopped because it reached the output token limit before finishing the response.',
+            }
+            yield* this.completeMessage({
+              input,
+              workDir,
+              usage,
+              reason: maxOutputStop ? 'max_output_tokens' : 'invalid_tool_input',
+            })
+            return
+          }
+
+          const resumableBlocks = assistantTurn.blocks.filter(
+            (block) => block.type !== 'tool_use',
+          )
+          if (resumableBlocks.length > 0) {
+            parentUuid = await this.sessionStore.appendAssistantMessage(
+              input.sessionId,
+              resumableBlocks as Array<Record<string, unknown>>,
+              { model: snapshot.model, parentUuid },
+            )
+            messages.push({ role: 'assistant', content: resumableBlocks })
+          }
+          messages.push({
+            role: 'user',
+            content: maxOutputStop
+              ? MAX_OUTPUT_TOKENS_RECOVERY_PROMPT
+              : TOOL_INPUT_RECOVERY_PROMPT,
+          })
+          maxOutputTokensRecoveryCount++
+          continue
+        }
+
+        maxOutputTokensRecoveryCount = 0
 
         if (assistantTurn.blocks.length > 0) {
           parentUuid = await this.sessionStore.appendAssistantMessage(
@@ -288,6 +346,21 @@ export class CodeEngine implements ConversationEngine {
     this.permissions.cancelSession(sessionId)
     ;(this.tools as Partial<Pick<ToolRuntime, 'cancelSession'>>)
       .cancelSession?.(sessionId)
+  }
+
+  private normalizeToolCall(toolCall: ToolCall): ToolCall {
+    const normalizer = (this.tools as Partial<{
+      normalizeToolCall(toolName: string, input: unknown): { toolName: string; input: Record<string, unknown> }
+    }>).normalizeToolCall
+    if (typeof normalizer !== 'function') return toolCall
+
+    const normalized = normalizer.call(this.tools, toolCall.name, toolCall.input)
+    return {
+      id: toolCall.id,
+      name: normalized.toolName,
+      input: normalized.input,
+      inputError: toolCall.inputError,
+    }
   }
 
   private async *blockHook(args: {
@@ -385,6 +458,7 @@ export class CodeEngine implements ConversationEngine {
     blocks: ChatContentBlock[]
     toolCalls: ToolCall[]
     failed: boolean
+    stopReason: string | null
   }> {
     yield { type: 'status', state: 'thinking' }
 
@@ -394,6 +468,7 @@ export class CodeEngine implements ConversationEngine {
     const activeBlockTypes = new Map<number, 'text' | 'thinking' | 'tool_use'>()
     let currentText = ''
     let failed = false
+    let stopReason: string | null = null
     const systemHints = [
       buildDesktopIdentityPrompt(args.snapshot.model),
       ...await this.loadSystemHints(args.workDir),
@@ -407,7 +482,7 @@ export class CodeEngine implements ConversationEngine {
 
     const request: ChatModelRequest = {
       model: args.snapshot.model,
-      max_tokens: DEFAULT_MAX_TOKENS,
+      max_tokens: resolveMaxTokensForCodeModel(args.snapshot.model),
       stream: true,
       system: systemHints.join('\n\n'),
       messages: cloneModelMessages(args.messages),
@@ -441,6 +516,12 @@ export class CodeEngine implements ConversationEngine {
           blocks.push({ type: 'text', text: currentText })
           currentText = ''
         },
+        setStopReason(reason) {
+          stopReason = reason
+        },
+        normalizeToolCall: (toolCall) => {
+          return this.normalizeToolCall(toolCall)
+        },
         addToolCall(toolCall) {
           blocks.push({
             type: 'tool_use',
@@ -458,7 +539,7 @@ export class CodeEngine implements ConversationEngine {
       }
 
       if (failed) {
-        return { blocks, toolCalls, failed: true }
+        return { blocks, toolCalls, failed: true, stopReason }
       }
     }
 
@@ -466,7 +547,7 @@ export class CodeEngine implements ConversationEngine {
       blocks.push({ type: 'text', text: currentText })
     }
 
-    return { blocks, toolCalls, failed: false }
+    return { blocks, toolCalls, failed: false, stopReason }
   }
 
   private async loadSystemHints(workDir: string): Promise<string[]> {
@@ -508,37 +589,49 @@ export class CodeEngine implements ConversationEngine {
     isError: boolean
     metadata?: ToolExecutionMetadata
   }> {
-    const risk = this.tools.getRisk(args.toolCall.name)
-    if (!risk) {
-      const content = `Unknown tool: ${args.toolCall.name}`
+    const toolCall = this.normalizeToolCall(args.toolCall)
+    const invalidInput = toolCall.inputError || this.getRequiredInputError(toolCall)
+    if (invalidInput) {
       yield {
         type: 'tool_result',
-        toolUseId: args.toolCall.id,
+        toolUseId: toolCall.id,
+        content: invalidInput,
+        isError: true,
+      }
+      return { content: invalidInput, isError: true }
+    }
+
+    const risk = this.tools.getRisk(toolCall.name)
+    if (!risk) {
+      const content = `Unknown tool: ${toolCall.name}`
+      yield {
+        type: 'tool_result',
+        toolUseId: toolCall.id,
         content,
         isError: true,
       }
       return { content, isError: true }
     }
 
-    let toolInput = args.toolCall.input
+    let toolInput = toolCall.input
     const requestId = crypto.randomUUID()
     const permissionRequest = {
       requestId,
       sessionId: args.input.sessionId,
       projectPath: args.workDir,
-      toolUseId: args.toolCall.id,
-      toolName: args.toolCall.name,
+      toolUseId: toolCall.id,
+      toolName: toolCall.name,
       input: toolInput,
       risk,
-      description: describeToolCall(args.toolCall.name, toolInput),
+      description: describeToolCall(toolCall.name, toolInput),
     }
 
     if (this.permissions.shouldAsk(permissionRequest, args.input.settings?.permissionMode)) {
       yield {
         type: 'permission_request',
         requestId,
-        toolName: args.toolCall.name,
-        toolUseId: args.toolCall.id,
+        toolName: toolCall.name,
+        toolUseId: toolCall.id,
         input: toolInput,
         description: permissionRequest.description,
       }
@@ -552,32 +645,36 @@ export class CodeEngine implements ConversationEngine {
         const content = 'User denied this tool call.'
         yield {
           type: 'tool_result',
-          toolUseId: args.toolCall.id,
+          toolUseId: toolCall.id,
           content,
           isError: true,
         }
         return { content, isError: true }
       }
       if (decision.updatedInput) {
-        toolInput = decision.updatedInput
+        toolInput = this.normalizeToolCall({
+          id: toolCall.id,
+          name: toolCall.name,
+          input: asToolInput(decision.updatedInput),
+        }).input
       }
     }
 
     yield {
       type: 'status',
       state: 'tool_executing',
-      verb: describeToolCall(args.toolCall.name, toolInput),
+      verb: describeToolCall(toolCall.name, toolInput),
     }
     const result = yield* this.executeToolWithProgress({
       input: args.input,
-      toolCall: args.toolCall,
+      toolCall,
       toolInput,
       workDir: args.workDir,
     })
     const isError = result.isError === true
     yield {
       type: 'tool_result',
-      toolUseId: args.toolCall.id,
+      toolUseId: toolCall.id,
       content: result.content,
       isError,
       metadata: result.metadata,
@@ -655,6 +752,33 @@ export class CodeEngine implements ConversationEngine {
       content: 'Tool finished without a result.',
       isError: true,
     }
+  }
+
+  private getRequiredInputError(toolCall: ToolCall): string {
+    const definition = this.tools.getDefinitions()
+      .find((tool) => tool.name === toolCall.name)
+    const required = definition?.input_schema?.required
+    if (!Array.isArray(required)) return ''
+
+    const missing = required
+      .filter((field): field is string => typeof field === 'string')
+      .filter((field) => !(field in toolCall.input))
+    if (missing.length === 0) return ''
+
+    const fields = missing.join(', ')
+    return [
+      `Invalid tool input for ${toolCall.name}: missing required field${missing.length === 1 ? '' : 's'} ${fields}.`,
+      'The model started this tool call without complete arguments. For large file writes, this usually means the output token limit cut off the tool JSON before it finished.',
+    ].join(' ')
+  }
+
+  private getRecoverableToolInputError(toolCalls: ToolCall[]): string {
+    for (const toolCall of toolCalls) {
+      const normalized = this.normalizeToolCall(toolCall)
+      const error = normalized.inputError || this.getRequiredInputError(normalized)
+      if (error) return error
+    }
+    return ''
   }
 
   private async loadHistory(sessionId: string): Promise<ChatModelMessage[]> {
@@ -738,11 +862,11 @@ export class CodeEngine implements ConversationEngine {
     content: ToolExecutionResultContent
     isError: boolean
   }> {
-    const toolCall: ToolCall = {
+    const toolCall = this.normalizeToolCall({
       id: `toolu_direct_${crypto.randomUUID()}`,
       name: args.name,
       input: args.toolInput,
-    }
+    })
 
     yield {
       type: 'content_start',
@@ -834,6 +958,8 @@ type TranslateContext = {
   activeBlockTypes: Map<number, 'text' | 'thinking' | 'tool_use'>
   appendText(text: string): void
   closeTextBlock(): void
+  setStopReason(reason: string | null): void
+  normalizeToolCall(toolCall: ToolCall): ToolCall
   addToolCall(toolCall: ToolCall): void
 }
 
@@ -925,22 +1051,31 @@ function translateCodeModelEvent(
         const tool = context.activeToolBlocks.get(index)
         context.activeToolBlocks.delete(index)
         if (!tool) return []
-        const input = parseToolInput(tool)
-        context.addToolCall({ id: tool.id, name: tool.name, input })
+        const parsed = parseToolInput(tool)
+        const normalized = context.normalizeToolCall({
+          id: tool.id,
+          name: tool.name,
+          input: parsed.input,
+          inputError: parsed.error,
+        })
+        context.addToolCall(normalized)
         return [{
           type: 'tool_use_complete',
-          toolName: tool.name,
+          toolName: normalized.name,
           toolUseId: tool.id,
-          input,
+          input: normalized.input,
         }]
       }
 
       return []
     }
 
-    case 'message_delta':
+    case 'message_delta': {
       copyUsage(event.data.usage as Record<string, unknown> | undefined, context.usage)
+      const delta = event.data.delta as Record<string, unknown> | undefined
+      context.setStopReason(typeof delta?.stop_reason === 'string' ? delta.stop_reason : null)
       return []
+    }
 
     case 'message_stop':
       return []
@@ -961,16 +1096,31 @@ function translateCodeModelEvent(
   }
 }
 
-function parseToolInput(tool: ActiveToolBlock): Record<string, unknown> {
-  if (!tool.inputJson.trim()) return tool.initialInput
+function parseToolInput(tool: ActiveToolBlock): ParsedToolInput {
+  if (!tool.inputJson.trim()) return { input: tool.initialInput }
   try {
     const parsed = JSON.parse(tool.inputJson)
-    return parsed && typeof parsed === 'object'
-      ? parsed as Record<string, unknown>
-      : {}
-  } catch {
-    return tool.initialInput
+    return {
+      input: parsed && typeof parsed === 'object'
+        ? parsed as Record<string, unknown>
+        : {},
+    }
+  } catch (err) {
+    return {
+      input: tool.initialInput,
+      error: [
+        `Invalid tool input for ${tool.name}: streamed tool JSON could not be parsed.`,
+        `Details: ${err instanceof Error ? err.message : String(err)}.`,
+        'This usually happens when a large tool call is cut off before the JSON arguments finish.',
+      ].join(' '),
+    }
   }
+}
+
+function asToolInput(input: unknown): Record<string, unknown> {
+  return input && typeof input === 'object'
+    ? input as Record<string, unknown>
+    : {}
 }
 
 function buildUserMessage(
@@ -1148,6 +1298,80 @@ function copyUsage(
 
 function numberFromUnknown(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined
+}
+
+function resolveMaxTokensForCodeModel(model: string): number {
+  const limits = getModelMaxOutputTokens(model)
+  const capEnabled = isEnvTruthy(process.env.YCODE_CODE_CAP_OUTPUT_TOKENS)
+  const defaultTokens = capEnabled
+    ? Math.min(limits.defaultTokens, CAPPED_DEFAULT_MAX_TOKENS)
+    : limits.defaultTokens
+  const override = numberFromEnv(process.env.CLAUDE_CODE_MAX_OUTPUT_TOKENS)
+  if (override !== undefined) {
+    return Math.min(override, limits.upperLimit)
+  }
+
+  return defaultTokens
+}
+
+function getModelMaxOutputTokens(model: string): {
+  defaultTokens: number
+  upperLimit: number
+} {
+  const normalized = model.toLowerCase()
+  if (normalized.includes('opus-4-6')) {
+    return { defaultTokens: 64_000, upperLimit: 128_000 }
+  }
+  if (normalized.includes('sonnet-4-6')) {
+    return { defaultTokens: 32_000, upperLimit: 128_000 }
+  }
+  if (
+    normalized.includes('opus-4-5') ||
+    normalized.includes('sonnet-4') ||
+    normalized.includes('haiku-4')
+  ) {
+    return { defaultTokens: 32_000, upperLimit: 64_000 }
+  }
+  if (normalized.includes('opus-4-1') || normalized.includes('opus-4')) {
+    return { defaultTokens: 32_000, upperLimit: 32_000 }
+  }
+  if (normalized.includes('claude-3-opus')) {
+    return { defaultTokens: 4_096, upperLimit: 4_096 }
+  }
+  if (normalized.includes('claude-3-sonnet')) {
+    return { defaultTokens: 8_192, upperLimit: 8_192 }
+  }
+  if (normalized.includes('claude-3-haiku')) {
+    return { defaultTokens: 4_096, upperLimit: 4_096 }
+  }
+  if (
+    normalized.includes('3-5-sonnet') ||
+    normalized.includes('3-5-haiku')
+  ) {
+    return { defaultTokens: 8_192, upperLimit: 8_192 }
+  }
+  if (normalized.includes('3-7-sonnet')) {
+    return { defaultTokens: 32_000, upperLimit: 64_000 }
+  }
+
+  return {
+    defaultTokens: DEFAULT_MAX_TOKENS,
+    upperLimit: MAX_OUTPUT_TOKENS_UPPER_LIMIT,
+  }
+}
+
+function numberFromEnv(value: string | undefined): number | undefined {
+  if (!value) return undefined
+  const parsed = Number.parseInt(value, 10)
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined
+}
+
+function isEnvTruthy(value: string | undefined): boolean {
+  return value === '1' || value === 'true' || value === 'yes' || value === 'on'
+}
+
+function isRecoverableMaxOutputStop(stopReason: string | null): boolean {
+  return stopReason === 'max_tokens' || stopReason === 'model_context_window_exceeded'
 }
 
 function hookFeedbackMessage(

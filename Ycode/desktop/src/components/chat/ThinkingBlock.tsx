@@ -1,7 +1,15 @@
 import { useState, useEffect, useRef } from 'react'
 import { useTranslation } from '../../i18n'
 
-export function ThinkingBlock({ content, isActive = false }: { content: string; isActive?: boolean }) {
+export function ThinkingBlock({
+  content,
+  isActive = false,
+  compact = false,
+}: {
+  content: string
+  isActive?: boolean
+  compact?: boolean
+}) {
   const t = useTranslation()
   const [expanded, setExpanded] = useState(false)
   const contentRef = useRef<HTMLDivElement>(null)
@@ -18,11 +26,13 @@ export function ThinkingBlock({ content, isActive = false }: { content: string; 
   const preview = firstLine.length > 80 ? firstLine.slice(0, 80) + '...' : firstLine
 
   return (
-    <div className="mb-3">
+    <div className={compact ? 'mb-0' : 'mb-3'}>
       <style>{thinkingStyles}</style>
       <button
         onClick={() => setExpanded((v) => !v)}
-        className="flex min-h-7 w-full items-center gap-2 rounded-md px-1.5 py-1 text-left text-[12px] text-[var(--color-text-tertiary)] transition-colors hover:bg-[var(--color-surface-hover)]/45 hover:text-[var(--color-text-secondary)]"
+        className={compact
+          ? 'flex min-h-7 w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12px] text-[var(--color-text-tertiary)] transition-colors hover:bg-[var(--color-surface-hover)]/55 hover:text-[var(--color-text-secondary)]'
+          : 'flex min-h-7 w-full items-center gap-2 rounded-md px-1.5 py-1 text-left text-[12px] text-[var(--color-text-tertiary)] transition-colors hover:bg-[var(--color-surface-hover)]/45 hover:text-[var(--color-text-secondary)]'}
       >
         <span className="relative flex h-3 w-3 shrink-0 items-center justify-center" aria-hidden="true">
           {isActive && <span className="absolute h-3 w-3 rounded-full bg-[var(--color-brand)]/20 animate-ping" />}
@@ -42,7 +52,9 @@ export function ThinkingBlock({ content, isActive = false }: { content: string; 
       {expanded && (
         <div
           ref={contentRef}
-          className="ml-7 mt-1 max-h-[300px] overflow-y-auto border-l border-[var(--color-border)]/60 px-3 py-2 font-[var(--font-mono)] text-[11px] leading-[1.35] text-[var(--color-text-secondary)] whitespace-pre-wrap break-words"
+          className={compact
+            ? 'ml-6 mt-1 max-h-[260px] overflow-y-auto border-l border-[var(--color-border)]/50 px-3 py-2 font-[var(--font-mono)] text-[11px] leading-[1.35] text-[var(--color-text-secondary)] whitespace-pre-wrap break-words'
+            : 'ml-7 mt-1 max-h-[300px] overflow-y-auto border-l border-[var(--color-border)]/60 px-3 py-2 font-[var(--font-mono)] text-[11px] leading-[1.35] text-[var(--color-text-secondary)] whitespace-pre-wrap break-words'}
         >
           {content}
           {isActive && expanded && <span className="thinking-cursor" />}

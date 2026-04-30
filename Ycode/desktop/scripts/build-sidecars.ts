@@ -37,6 +37,9 @@ await compileExecutable({
 console.log(`[build-sidecars] Built desktop sidecar for ${targetTriple} (${bunTarget})`)
 
 async function detectHostTriple() {
+  const inferred = inferHostTriple()
+  if (inferred) return inferred
+
   const proc = Bun.spawn(['rustc', '-vV'], {
     cwd: repoRoot,
     stdout: 'pipe',
@@ -61,6 +64,25 @@ async function detectHostTriple() {
   }
 
   return hostLine.replace('host: ', '')
+}
+
+function inferHostTriple() {
+  if (process.platform === 'win32') {
+    return process.arch === 'arm64'
+      ? 'aarch64-pc-windows-msvc'
+      : 'x86_64-pc-windows-msvc'
+  }
+  if (process.platform === 'darwin') {
+    return process.arch === 'arm64'
+      ? 'aarch64-apple-darwin'
+      : 'x86_64-apple-darwin'
+  }
+  if (process.platform === 'linux') {
+    return process.arch === 'arm64'
+      ? 'aarch64-unknown-linux-gnu'
+      : 'x86_64-unknown-linux-gnu'
+  }
+  return null
 }
 
 function mapTargetTripleToBun(triple: string) {

@@ -19,6 +19,10 @@ import type {
 const DEFAULT_ANTHROPIC_BASE_URL = 'https://api.anthropic.com'
 const DEFAULT_MODEL = 'claude-sonnet-4-6'
 const OAUTH_BETA_HEADER = 'oauth-2025-04-20'
+const DEFAULT_API_TIMEOUT_MS = 600_000
+const DEFAULT_PROVIDER_MAX_RETRIES = 2
+const DEFAULT_PROVIDER_RETRY_BASE_DELAY_MS = 500
+const MAX_PROVIDER_RETRY_DELAY_MS = 8_000
 
 export class ProviderConfigError extends Error {
   constructor(message: string) {
@@ -62,11 +66,6 @@ export class ProviderAdapter {
     const activeProvider = activeId
       ? providers.find((provider) => provider.id === activeId)
       : null
-
-    if (activeProvider) {
-      return this.snapshotFromSavedProvider(activeProvider, modelOverride)
-    }
-
     const settings = await this.settingsService.getUserSettings().catch(() => ({}))
     const officialSettings = await this.officialSettingsService
       .getUserSettings()
@@ -75,6 +74,10 @@ export class ProviderAdapter {
       ...process.env,
       ...((officialSettings.env as Record<string, string> | undefined) ?? {}),
       ...((settings.env as Record<string, string> | undefined) ?? {}),
+    }
+
+    if (activeProvider) {
+      return this.snapshotFromSavedProvider(activeProvider, modelOverride, env)
     }
 
     const envAuth = resolveAnthropicEnvAuth(env)
@@ -92,6 +95,7 @@ export class ProviderAdapter {
             DEFAULT_MODEL,
         ),
         auth: envAuth,
+        apiTimeoutMs: resolveApiTimeoutMs(env),
         createdAt: new Date().toISOString(),
       }
     }
@@ -110,6 +114,7 @@ export class ProviderAdapter {
             DEFAULT_MODEL,
         ),
         auth: { type: 'oauth', value: oauthToken },
+        apiTimeoutMs: resolveApiTimeoutMs(env),
         createdAt: new Date().toISOString(),
       }
     }
@@ -124,24 +129,54 @@ export class ProviderAdapter {
     snapshot: RuntimeProviderSnapshot,
     signal: AbortSignal,
   ): AsyncIterable<ModelStreamEvent> {
-    const response = await this.createStreamingResponse(request, snapshot, signal)
-    if (!response.body) {
-      throw new ProviderRequestError('Provider returned an empty stream body.')
+    const timeoutMs = snapshot.apiTimeoutMs ?? resolveApiTimeoutMs(process.env)
+    const maxRetries = resolveProviderMaxRetries(process.env)
+
+    for (let attempt = 0; attempt <= maxRetries; attempt++) {
+      let emittedEvent = false
+      try {
+        const requestSignal = createProviderRequestSignal(signal, timeoutMs)
+        try {
+          const response = await this.createStreamingResponse(
+            request,
+            snapshot,
+            requestSignal.signal,
+          )
+          if (!response.body) {
+            throw new ProviderRequestError('Provider returned an empty stream body.')
+          }
+
+          const anthropicStream =
+            snapshot.apiFormat === 'anthropic'
+              ? response.body
+              : snapshot.apiFormat === 'openai_chat'
+                ? openaiChatStreamToAnthropic(response.body, snapshot.model)
+                : openaiResponsesStreamToAnthropic(response.body, snapshot.model)
+
+          for await (const event of parseAnthropicSse(anthropicStream)) {
+            emittedEvent = true
+            yield event
+          }
+          return
+        } catch (error) {
+          throw normalizeProviderStreamError(error, requestSignal, timeoutMs)
+        } finally {
+          requestSignal.dispose()
+        }
+      } catch (error) {
+        if (signal.aborted || emittedEvent || attempt >= maxRetries || !isRetryableProviderError(error)) {
+          throw error
+        }
+
+        await sleepWithAbort(retryDelayMs(attempt), signal)
+      }
     }
-
-    const anthropicStream =
-      snapshot.apiFormat === 'anthropic'
-        ? response.body
-        : snapshot.apiFormat === 'openai_chat'
-          ? openaiChatStreamToAnthropic(response.body, snapshot.model)
-          : openaiResponsesStreamToAnthropic(response.body, snapshot.model)
-
-    yield* parseAnthropicSse(anthropicStream)
   }
 
   private snapshotFromSavedProvider(
     provider: SavedProvider,
     modelOverride?: string,
+    env: Record<string, string | undefined> = process.env,
   ): RuntimeProviderSnapshot {
     return {
       providerId: provider.id,
@@ -150,6 +185,7 @@ export class ProviderAdapter {
       baseUrl: normalizeBaseUrl(provider.baseUrl),
       model: normalizeModelId(modelOverride || provider.models.main),
       auth: { type: 'api-key', value: provider.apiKey },
+      apiTimeoutMs: resolveApiTimeoutMs(env),
       createdAt: new Date().toISOString(),
     }
   }
@@ -397,6 +433,172 @@ function normalizeModelId(value: string): string {
   return contextSeparator >= 0 ? model.slice(0, contextSeparator) : model
 }
 
-function firstNonEmpty(...values: Array<string | undefined>): string | undefined {
-  return values.find((value) => typeof value === 'string' && value.trim().length > 0)
+function resolveApiTimeoutMs(env: Record<string, string | undefined>): number {
+  return readPositiveInteger(env.API_TIMEOUT_MS) ?? DEFAULT_API_TIMEOUT_MS
+}
+
+function resolveProviderMaxRetries(env: Record<string, string | undefined>): number {
+  return readNonNegativeInteger(env.YCODE_PROVIDER_MAX_RETRIES) ?? DEFAULT_PROVIDER_MAX_RETRIES
+}
+
+function retryDelayMs(attempt: number): number {
+  const baseDelay =
+    readNonNegativeInteger(process.env.YCODE_PROVIDER_RETRY_BASE_DELAY_MS) ??
+    DEFAULT_PROVIDER_RETRY_BASE_DELAY_MS
+  return Math.min(baseDelay * 2 ** attempt, MAX_PROVIDER_RETRY_DELAY_MS)
+}
+
+function readPositiveInteger(value: string | undefined): number | undefined {
+  const parsed = Number.parseInt(value ?? '', 10)
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined
+}
+
+function readNonNegativeInteger(value: string | undefined): number | undefined {
+  const parsed = Number.parseInt(value ?? '', 10)
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : undefined
+}
+
+type ProviderRequestSignal = {
+  signal: AbortSignal
+  timedOut: boolean
+  dispose(): void
+}
+
+function createProviderRequestSignal(parent: AbortSignal, timeoutMs: number): ProviderRequestSignal {
+  const controller = new AbortController()
+  let timedOut = false
+  let disposed = false
+
+  const abortFromParent = () => {
+    if (!controller.signal.aborted) controller.abort(parent.reason)
+  }
+  if (parent.aborted) {
+    abortFromParent()
+  } else {
+    parent.addEventListener('abort', abortFromParent, { once: true })
+  }
+
+  const timeout = setTimeout(() => {
+    timedOut = true
+    if (!controller.signal.aborted) {
+      controller.abort(new DOMException('Provider request timed out.', 'TimeoutError'))
+    }
+  }, timeoutMs)
+
+  return {
+    signal: controller.signal,
+    get timedOut() {
+      return timedOut
+    },
+    dispose() {
+      if (disposed) return
+      disposed = true
+      clearTimeout(timeout)
+      parent.removeEventListener('abort', abortFromParent)
+    },
+  }
+}
+
+function normalizeProviderStreamError(
+  error: unknown,
+  requestSignal: ProviderRequestSignal,
+  timeoutMs: number,
+): unknown {
+  if (error instanceof ProviderRequestError) return error
+
+  if (requestSignal.timedOut || isTimeoutLikeError(error)) {
+    return new ProviderRequestError(
+      `Provider request timed out after ${timeoutMs}ms.`,
+      undefined,
+      'API_TIMEOUT',
+      errorToDetail(error),
+    )
+  }
+
+  if (isAbortError(error)) return error
+
+  if (isNetworkLikeError(error)) {
+    return new ProviderRequestError(
+      `Provider request failed before the stream completed. ${errorToDetail(error)}`.slice(0, 500),
+      undefined,
+      'PROVIDER_REQUEST_FAILED',
+      errorToDetail(error),
+    )
+  }
+
+  return error
+}
+
+function isRetryableProviderError(error: unknown): boolean {
+  if (error instanceof ProviderRequestError) {
+    if (error.providerCode === 'API_TIMEOUT') return true
+    if (error.providerCode === 'INVALID_MODEL_ID' || error.providerCode === 'PROVIDER_AUTH_FAILED') return false
+    return error.status === undefined || [408, 409, 425, 429, 500, 502, 503, 504, 529].includes(error.status)
+  }
+
+  return isTimeoutLikeError(error) || isNetworkLikeError(error)
+}
+
+function isTimeoutLikeError(error: unknown): boolean {
+  const message = errorToDetail(error).toLowerCase()
+  return (
+    message.includes('timed out') ||
+    message.includes('timeout') ||
+    message.includes('etimedout') ||
+    message.includes('operation timed out')
+  )
+}
+
+function isNetworkLikeError(error: unknown): boolean {
+  const message = errorToDetail(error).toLowerCase()
+  return (
+    message.includes('fetch failed') ||
+    message.includes('network') ||
+    message.includes('connection') ||
+    message.includes('econnreset') ||
+    message.includes('econnrefused') ||
+    message.includes('ehostunreach') ||
+    message.includes('enotfound') ||
+    message.includes('eai_again') ||
+    message.includes('socket') ||
+    message.includes('und_err')
+  )
+}
+
+function isAbortError(error: unknown): boolean {
+  return (
+    error instanceof DOMException && error.name === 'AbortError'
+  ) || (
+    error instanceof Error && error.name === 'AbortError'
+  )
+}
+
+function errorToDetail(error: unknown): string {
+  if (error instanceof Error) {
+    const cause = (error as Error & { cause?: unknown }).cause
+    const causeText = cause && cause !== error ? ` ${errorToDetail(cause)}` : ''
+    return `${error.message}${causeText}`.trim()
+  }
+  return String(error)
+}
+
+function sleepWithAbort(ms: number, signal: AbortSignal): Promise<void> {
+  if (ms <= 0) return Promise.resolve()
+  if (signal.aborted) return Promise.reject(signal.reason ?? new DOMException('Aborted', 'AbortError'))
+
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      cleanup()
+      resolve()
+    }, ms)
+    const onAbort = () => {
+      cleanup()
+      reject(signal.reason ?? new DOMException('Aborted', 'AbortError'))
+    }
+    const cleanup = () => {
+      clearTimeout(timer)
+      signal.removeEventListener('abort', onAbort)
+    }
+    signal.addEventListener('abort', onAbort, { once: true })
+  })
 }

@@ -335,6 +335,214 @@ describe('MessageList nested tool calls', () => {
     )
   })
 
+  it('folds short tool prelude text into one completed process group', () => {
+    useChatStore.setState({
+      sessions: {
+        [ACTIVE_TAB]: makeSessionState({
+          messages: [
+            {
+              id: 'assistant-prelude-1',
+              type: 'assistant_text',
+              content: '继续创建笔记页面组件：',
+              timestamp: 1,
+            },
+            {
+              id: 'tool-write-1',
+              type: 'tool_use',
+              toolName: 'Write',
+              toolUseId: 'write-1',
+              input: { file_path: '/tmp/Notes.vue', content: '<template>Notes</template>' },
+              timestamp: 2,
+            },
+            {
+              id: 'result-write-1',
+              type: 'tool_result',
+              toolUseId: 'write-1',
+              content: 'ok',
+              isError: false,
+              timestamp: 3,
+            },
+            {
+              id: 'assistant-prelude-2',
+              type: 'assistant_text',
+              content: '现在创建 HTML 入口文件：',
+              timestamp: 4,
+            },
+            {
+              id: 'tool-write-2',
+              type: 'tool_use',
+              toolName: 'Write',
+              toolUseId: 'write-2',
+              input: { file_path: '/tmp/index.html', content: '<div id="app"></div>' },
+              timestamp: 5,
+            },
+            {
+              id: 'result-write-2',
+              type: 'tool_result',
+              toolUseId: 'write-2',
+              content: 'ok',
+              isError: false,
+              timestamp: 6,
+            },
+            {
+              id: 'assistant-final',
+              type: 'assistant_text',
+              content: '完成了。',
+              timestamp: 7,
+            },
+          ],
+        }),
+      },
+    })
+
+    render(<MessageList />)
+
+    expect(screen.getAllByText('Activity')).toHaveLength(1)
+    expect(screen.queryByText('继续创建笔记页面组件：')).toBeNull()
+
+    fireEvent.click(screen.getByText('Activity'))
+
+    expect(screen.getByText('继续创建笔记页面组件：')).toBeTruthy()
+    expect(screen.getByText('现在创建 HTML 入口文件：')).toBeTruthy()
+    expect(screen.getByText('完成了。')).toBeTruthy()
+  })
+
+  it('shows a changed files summary after the assistant answer completes', () => {
+    const forwardPatch = [
+      '--- a/src/App.tsx',
+      '+++ b/src/App.tsx',
+      '@@ -1,4 +1,4 @@',
+      ' import React from "react"',
+      '-export const label = "old"',
+      '+export const label = "new"',
+      ' export function App() {',
+      '   return label',
+      ' }',
+      '',
+    ].join('\n')
+
+    useChatStore.setState({
+      sessions: {
+        [ACTIVE_TAB]: makeSessionState({
+          messages: [
+            {
+              id: 'assistant-prelude',
+              type: 'assistant_text',
+              content: 'Updating the app label.',
+              timestamp: 1,
+            },
+            {
+              id: 'tool-edit',
+              type: 'tool_use',
+              toolName: 'edit_file',
+              toolUseId: 'edit-1',
+              input: {
+                file_path: 'src/App.tsx',
+                old_string: 'export const label = "old"',
+                new_string: 'export const label = "new"',
+              },
+              timestamp: 2,
+            },
+            {
+              id: 'result-edit',
+              type: 'tool_result',
+              toolUseId: 'edit-1',
+              content: 'Updated src/App.tsx (1 replacement).',
+              isError: false,
+              timestamp: 3,
+              metadata: {
+                filePath: 'src/App.tsx',
+                files: ['src/App.tsx'],
+                additions: 1,
+                deletions: 1,
+                patch: {
+                  forwardPatch,
+                  reversePatch: forwardPatch,
+                  files: [{
+                    path: 'src/App.tsx',
+                    operation: 'modify',
+                    additions: 1,
+                    deletions: 1,
+                    beforeSha256: 'before',
+                    afterSha256: 'after',
+                  }],
+                },
+              },
+            },
+            {
+              id: 'assistant-final',
+              type: 'assistant_text',
+              content: 'Done.',
+              timestamp: 4,
+            },
+          ],
+        }),
+      },
+    })
+
+    render(<MessageList />)
+
+    expect(screen.getByText('1 files changed')).toBeTruthy()
+    expect(screen.getByText('src/App.tsx')).toBeTruthy()
+
+    fireEvent.click(screen.getByText('Review'))
+
+    expect(screen.getByText('export const label = "old"')).toBeTruthy()
+    expect(screen.getByText('export const label = "new"')).toBeTruthy()
+  })
+
+  it('can review and undo legacy write results without patch metadata', () => {
+    useChatStore.setState({
+      sessions: {
+        [ACTIVE_TAB]: makeSessionState({
+          messages: [
+            {
+              id: 'tool-write',
+              type: 'tool_use',
+              toolName: 'Write',
+              toolUseId: 'write-legacy',
+              input: {
+                file_path: 'src/views/Notes.vue',
+                content: '<template>\n  <main>Notes</main>\n</template>\n',
+              },
+              timestamp: 1,
+            },
+            {
+              id: 'result-write',
+              type: 'tool_result',
+              toolUseId: 'write-legacy',
+              content: 'Wrote 42 bytes to src/views/Notes.vue.',
+              isError: false,
+              timestamp: 2,
+              metadata: {
+                filePath: 'src/views/Notes.vue',
+                files: ['src/views/Notes.vue'],
+                additions: 3,
+                deletions: 0,
+              },
+            },
+            {
+              id: 'assistant-final',
+              type: 'assistant_text',
+              content: 'Done.',
+              timestamp: 3,
+            },
+          ],
+        }),
+      },
+    })
+
+    render(<MessageList />)
+
+    expect(screen.getByText('1 files changed')).toBeTruthy()
+    expect(screen.getByText('Undo')).toBeTruthy()
+
+    fireEvent.click(screen.getByText('src/views/Notes.vue'))
+
+    expect(screen.getByText('<template>')).toBeTruthy()
+    expect(screen.getByText('  <main>Notes</main>')).toBeTruthy()
+  })
+
   it('shows raw startup details under translated runtime startup errors', () => {
     useChatStore.setState({
       sessions: {

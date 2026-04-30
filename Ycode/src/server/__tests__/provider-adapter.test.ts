@@ -17,6 +17,9 @@ const ENV_KEYS = [
   'ANTHROPIC_AUTH_TOKEN',
   'ANTHROPIC_BASE_URL',
   'ANTHROPIC_MODEL',
+  'API_TIMEOUT_MS',
+  'YCODE_PROVIDER_MAX_RETRIES',
+  'YCODE_PROVIDER_RETRY_BASE_DELAY_MS',
 ] as const
 
 let originalEnv: Partial<Record<(typeof ENV_KEYS)[number], string>>
@@ -59,6 +62,7 @@ describe('ProviderAdapter', () => {
           ANTHROPIC_AUTH_TOKEN: 'official-bearer-token',
           ANTHROPIC_BASE_URL: 'https://official.example.com/',
           ANTHROPIC_MODEL: 'claude-from-official-settings',
+          API_TIMEOUT_MS: '123456',
         },
       }),
       'utf-8',
@@ -73,6 +77,7 @@ describe('ProviderAdapter', () => {
       type: 'bearer',
       value: 'official-bearer-token',
     })
+    expect(snapshot.apiTimeoutMs).toBe(123456)
   })
 
   test('sends ANTHROPIC_AUTH_TOKEN style auth as Authorization Bearer', async () => {
@@ -156,6 +161,88 @@ describe('ProviderAdapter', () => {
       expect((error as ProviderRequestError).providerCode).toBe('INVALID_MODEL_ID')
       expect((error as ProviderRequestError).message).toContain('bad-model')
       expect((error as ProviderRequestError).message).not.toContain('上游 API 调用失败')
+    }
+  })
+
+  test('retries provider timeout before the stream emits events', async () => {
+    process.env.YCODE_PROVIDER_MAX_RETRIES = '1'
+    process.env.YCODE_PROVIDER_RETRY_BASE_DELAY_MS = '0'
+    let fetchCalls = 0
+    globalThis.fetch = async () => {
+      fetchCalls++
+      if (fetchCalls === 1) throw new Error('The operation timed out.')
+
+      const encoder = new TextEncoder()
+      return new Response(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(
+              encoder.encode('event: message_stop\ndata: {}\n\n'),
+            )
+            controller.close()
+          },
+        }),
+        { status: 200 },
+      )
+    }
+
+    const adapter = new ProviderAdapter()
+    const snapshot: RuntimeProviderSnapshot = {
+      providerId: 'test',
+      providerName: 'Test Provider',
+      apiFormat: 'anthropic',
+      baseUrl: 'https://example.invalid',
+      model: 'claude-test',
+      auth: { type: 'api-key', value: 'sk-test' },
+      createdAt: new Date().toISOString(),
+    }
+    const request: ChatModelRequest = {
+      model: 'placeholder',
+      messages: [{ role: 'user', content: 'hello' }],
+      max_tokens: 100,
+    }
+
+    const events = []
+    for await (const event of adapter.stream(request, snapshot, new AbortController().signal)) {
+      events.push(event)
+    }
+
+    expect(fetchCalls).toBe(2)
+    expect(events).toEqual([{ event: 'message_stop', data: {} }])
+  })
+
+  test('classifies repeated provider timeout as API_TIMEOUT', async () => {
+    process.env.YCODE_PROVIDER_MAX_RETRIES = '0'
+    process.env.API_TIMEOUT_MS = '987654'
+    globalThis.fetch = async () => {
+      throw new Error('The operation timed out.')
+    }
+
+    const adapter = new ProviderAdapter()
+    const snapshot: RuntimeProviderSnapshot = {
+      providerId: 'test',
+      providerName: 'Test Provider',
+      apiFormat: 'anthropic',
+      baseUrl: 'https://example.invalid',
+      model: 'claude-test',
+      auth: { type: 'api-key', value: 'sk-test' },
+      createdAt: new Date().toISOString(),
+    }
+    const request: ChatModelRequest = {
+      model: 'placeholder',
+      messages: [{ role: 'user', content: 'hello' }],
+      max_tokens: 100,
+    }
+
+    try {
+      for await (const _event of adapter.stream(request, snapshot, new AbortController().signal)) {
+        // Drain the stream.
+      }
+      throw new Error('Expected ProviderRequestError')
+    } catch (error) {
+      expect(error).toBeInstanceOf(ProviderRequestError)
+      expect((error as ProviderRequestError).providerCode).toBe('API_TIMEOUT')
+      expect((error as ProviderRequestError).message).toContain('987654ms')
     }
   })
 })

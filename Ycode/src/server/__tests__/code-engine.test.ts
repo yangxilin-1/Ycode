@@ -175,6 +175,280 @@ describe('CodeEngine', () => {
     ])
   })
 
+  test('normalizes Claude Code Write tool calls before execution', async () => {
+    const workDir = path.join(tmpDir, 'write-project')
+    await fs.mkdir(workDir, { recursive: true })
+    const { sessionId } = await sessionService.createSession(workDir, 'code')
+
+    const requests: ChatModelRequest[] = []
+    const snapshot: RuntimeProviderSnapshot = {
+      providerId: 'claude-official',
+      providerName: 'Claude official',
+      apiFormat: 'anthropic',
+      baseUrl: 'https://api.anthropic.com',
+      model: 'claude-opus-4-7',
+      auth: { type: 'api-key', value: 'sk-test' },
+      createdAt: new Date().toISOString(),
+    }
+    const providerAdapter = {
+      async resolveSnapshot() {
+        return snapshot
+      },
+      async *stream(request: ChatModelRequest) {
+        requests.push(request)
+        if (requests.length === 1) {
+          yield { event: 'message_start', data: { message: { usage: { input_tokens: 10 } } } }
+          yield {
+            event: 'content_block_start',
+            data: {
+              index: 0,
+              content_block: { type: 'tool_use', id: 'toolu_write_1', name: 'Write', input: {} },
+            },
+          }
+          yield {
+            event: 'content_block_delta',
+            data: {
+              index: 0,
+              delta: {
+                type: 'input_json_delta',
+                partial_json: JSON.stringify({
+                  file_path: { path: 'src/App.vue' },
+                  content: '<template><main>ok</main></template>\n',
+                }),
+              },
+            },
+          }
+          yield { event: 'content_block_stop', data: { index: 0 } }
+          yield { event: 'message_delta', data: { usage: { output_tokens: 3 } } }
+          yield { event: 'message_stop', data: {} }
+          return
+        }
+
+        yield { event: 'message_start', data: { message: { usage: { input_tokens: 20 } } } }
+        yield { event: 'content_block_start', data: { index: 0, content_block: { type: 'text', text: '' } } }
+        yield {
+          event: 'content_block_delta',
+          data: { index: 0, delta: { type: 'text_delta', text: 'Created the Vue file.' } },
+        }
+        yield { event: 'content_block_stop', data: { index: 0 } }
+        yield { event: 'message_delta', data: { usage: { output_tokens: 8 } } }
+        yield { event: 'message_stop', data: {} }
+      },
+    }
+    const engine = new CodeEngine({
+      providerAdapter: providerAdapter as any,
+      sessionStore: sessionService as any,
+    })
+
+    const events = []
+    for await (const event of engine.sendMessage({
+      sessionId,
+      content: 'Create a Vue file',
+      signal: new AbortController().signal,
+      settings: { mode: 'code', permissionMode: 'acceptEdits' },
+    })) {
+      events.push(event)
+    }
+
+    await expect(fs.readFile(path.join(workDir, 'src', 'App.vue'), 'utf-8'))
+      .resolves.toContain('<main>ok</main>')
+    expect(requests[0].max_tokens).toBe(32000)
+    expect(events).toContainEqual({
+      type: 'tool_use_complete',
+      toolName: 'write_file',
+      toolUseId: 'toolu_write_1',
+      input: {
+        file_path: 'src/App.vue',
+        content: '<template><main>ok</main></template>\n',
+      },
+    })
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        type: 'tool_result',
+        toolUseId: 'toolu_write_1',
+        isError: false,
+        metadata: expect.objectContaining({
+          filePath: 'src/App.vue',
+        }),
+      }),
+    )
+  })
+
+  test('recovers max_tokens turns without running an incomplete file tool', async () => {
+    const workDir = path.join(tmpDir, 'empty-write-project')
+    await fs.mkdir(workDir, { recursive: true })
+    const { sessionId } = await sessionService.createSession(workDir, 'code')
+
+    const requests: ChatModelRequest[] = []
+    const snapshot: RuntimeProviderSnapshot = {
+      providerId: 'claude-official',
+      providerName: 'Claude official',
+      apiFormat: 'anthropic',
+      baseUrl: 'https://api.anthropic.com',
+      model: 'claude-opus-4-7',
+      auth: { type: 'api-key', value: 'sk-test' },
+      createdAt: new Date().toISOString(),
+    }
+    const providerAdapter = {
+      async resolveSnapshot() {
+        return snapshot
+      },
+      async *stream(request: ChatModelRequest) {
+        requests.push(request)
+        if (requests.length === 1) {
+          yield {
+            event: 'content_block_start',
+            data: {
+              index: 0,
+              content_block: { type: 'tool_use', id: 'toolu_write_empty', name: 'write_file', input: {} },
+            },
+          }
+          yield { event: 'content_block_stop', data: { index: 0 } }
+          yield {
+            event: 'message_delta',
+            data: {
+              delta: { stop_reason: 'max_tokens', stop_sequence: null },
+              usage: { output_tokens: 8192 },
+            },
+          }
+          yield { event: 'message_stop', data: {} }
+          return
+        }
+
+        yield { event: 'content_block_start', data: { index: 0, content_block: { type: 'text', text: '' } } }
+        yield {
+          event: 'content_block_delta',
+          data: { index: 0, delta: { type: 'text_delta', text: 'The write input was incomplete.' } },
+        }
+        yield { event: 'content_block_stop', data: { index: 0 } }
+        yield { event: 'message_stop', data: {} }
+      },
+    }
+    const engine = new CodeEngine({
+      providerAdapter: providerAdapter as any,
+      sessionStore: sessionService as any,
+    })
+
+    const events = []
+    for await (const event of engine.sendMessage({
+      sessionId,
+      content: 'Create a big Vue file',
+      signal: new AbortController().signal,
+      settings: { mode: 'code' },
+    })) {
+      events.push(event)
+    }
+
+    expect(requests).toHaveLength(2)
+    expect(requests[0].max_tokens).toBe(32000)
+    expect(requests[1].messages.at(-1)).toMatchObject({
+      role: 'user',
+      content: expect.stringContaining('Output token limit hit. Resume directly'),
+    })
+    expect(events).not.toContainEqual(
+      expect.objectContaining({
+        type: 'tool_result',
+        toolUseId: 'toolu_write_empty',
+      }),
+    )
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        type: 'content_delta',
+        text: 'The write input was incomplete.',
+      }),
+    )
+    await expect(fs.readdir(workDir)).resolves.toEqual([])
+  })
+
+  test('recovers malformed streamed tool JSON without executing it', async () => {
+    const workDir = path.join(tmpDir, 'malformed-write-project')
+    await fs.mkdir(workDir, { recursive: true })
+    const { sessionId } = await sessionService.createSession(workDir, 'code')
+
+    const requests: ChatModelRequest[] = []
+    const snapshot: RuntimeProviderSnapshot = {
+      providerId: 'claude-official',
+      providerName: 'Claude official',
+      apiFormat: 'anthropic',
+      baseUrl: 'https://api.anthropic.com',
+      model: 'claude-haiku-4-5',
+      auth: { type: 'api-key', value: 'sk-test' },
+      createdAt: new Date().toISOString(),
+    }
+    const providerAdapter = {
+      async resolveSnapshot() {
+        return snapshot
+      },
+      async *stream(request: ChatModelRequest) {
+        requests.push(request)
+        if (requests.length === 1) {
+          yield {
+            event: 'content_block_start',
+            data: {
+              index: 0,
+              content_block: { type: 'tool_use', id: 'toolu_write_bad_json', name: 'write_file', input: {} },
+            },
+          }
+          yield {
+            event: 'content_block_delta',
+            data: {
+              index: 0,
+              delta: {
+                type: 'input_json_delta',
+                partial_json: '{"file_path":"index.html","content":"<main>unfinished"',
+              },
+            },
+          }
+          yield { event: 'content_block_stop', data: { index: 0 } }
+          yield {
+            event: 'message_delta',
+            data: {
+              delta: { stop_reason: 'tool_use', stop_sequence: null },
+              usage: { output_tokens: 10 },
+            },
+          }
+          yield { event: 'message_stop', data: {} }
+          return
+        }
+
+        yield { event: 'content_block_start', data: { index: 0, content_block: { type: 'text', text: '' } } }
+        yield {
+          event: 'content_block_delta',
+          data: { index: 0, delta: { type: 'text_delta', text: 'Retried after malformed tool input.' } },
+        }
+        yield { event: 'content_block_stop', data: { index: 0 } }
+        yield { event: 'message_stop', data: {} }
+      },
+    }
+    const engine = new CodeEngine({
+      providerAdapter: providerAdapter as any,
+      sessionStore: sessionService as any,
+    })
+
+    const events = []
+    for await (const event of engine.sendMessage({
+      sessionId,
+      content: 'Create a Vue app',
+      signal: new AbortController().signal,
+      settings: { mode: 'code', permissionMode: 'acceptEdits' },
+    })) {
+      events.push(event)
+    }
+
+    expect(requests).toHaveLength(2)
+    expect(requests[1].messages.at(-1)).toMatchObject({
+      role: 'user',
+      content: expect.stringContaining('previous tool call arguments were incomplete'),
+    })
+    expect(events).not.toContainEqual(
+      expect.objectContaining({
+        type: 'tool_result',
+        toolUseId: 'toolu_write_bad_json',
+      }),
+    )
+    await expect(fs.readdir(workDir)).resolves.toEqual([])
+  })
+
   test('expands code slash commands for the model while preserving the user transcript', async () => {
     const workDir = path.join(tmpDir, 'slash-project')
     await fs.mkdir(path.join(workDir, '.ycode', 'skills', 'reviewer'), { recursive: true })

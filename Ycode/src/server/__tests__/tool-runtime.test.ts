@@ -57,6 +57,46 @@ describe('ToolRuntime', () => {
       filePath: 'README.md',
       occurrences: 1,
       summary: '1 replacement',
+      files: ['README.md'],
+      additions: 1,
+      deletions: 1,
+    })
+    expect(edit.metadata?.patch?.forwardPatch).toContain('+++ b/README.md')
+    expect(edit.metadata?.patch?.reversePatch).toContain('--- a/README.md')
+  })
+
+  test('normalizes Claude Code file tool aliases and path fields', async () => {
+    const write = await runtime.execute('Write', {
+      filePath: 'src/App.vue',
+      text: '<template><main>ok</main></template>\n',
+    }, {
+      sessionId: 'session-alias-1',
+      workDir: tmpDir,
+      signal,
+    })
+
+    expect(write.isError).toBeUndefined()
+    expect(write.metadata).toMatchObject({
+      filePath: 'src/App.vue',
+      summary: expect.stringContaining('written'),
+      files: ['src/App.vue'],
+    })
+    expect(write.metadata?.patch?.forwardPatch).toContain('+++ b/src/App.vue')
+    expect(write.metadata?.patch?.reversePatch).toContain('+++ /dev/null')
+    await expect(fs.readFile(path.join(tmpDir, 'src', 'App.vue'), 'utf-8'))
+      .resolves.toContain('<main>ok</main>')
+
+    const read = await runtime.execute('Read', {
+      file_path: { path: 'src/App.vue' },
+    }, {
+      sessionId: 'session-alias-1',
+      workDir: tmpDir,
+      signal,
+    })
+
+    expect(read.isError).toBeUndefined()
+    expect(read.metadata).toMatchObject({
+      filePath: 'src/App.vue',
     })
   })
 
