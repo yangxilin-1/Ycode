@@ -775,6 +775,9 @@ async function getRuntimeSettings(): Promise<{
   model?: string
   effort?: string
 }> {
+  // listProviders() refreshes active local llama.cpp settings first, so the
+  // following settings read sees the latest model alias.
+  const { activeId } = await providerService.listProviders()
   const userSettings = await settingsService.getUserSettings()
   const modelContext =
     typeof userSettings.modelContext === 'string' && userSettings.modelContext.trim()
@@ -784,9 +787,6 @@ async function getRuntimeSettings(): Promise<{
     typeof userSettings.effort === 'string' && userSettings.effort.trim()
       ? userSettings.effort
       : undefined
-
-  // Check if a custom provider is active
-  const { activeId } = await providerService.listProviders()
 
   let model: string | undefined
   if (activeId) {

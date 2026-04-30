@@ -77,7 +77,7 @@ export const zh: Record<TranslationKey, string> = {
   'settings.providers.officialDesc': 'Anthropic 原生接入 — 无需 API 密钥',
   'settings.providers.localName': '本地模型',
   'settings.providers.localDesc': '连接本机 llama.cpp OpenAI 兼容服务',
-  'settings.providers.localConfig': 'http://127.0.0.1:8012 · gemma-4-26B-A4B-it-UD-IQ3_S',
+  'settings.providers.localConfig': 'http://127.0.0.1:8012 · Qwen3.6-35B-A3B-UD-IQ3_XXS',
   'settings.providers.localHint': '按 LLAMA_CPP_AUTO_START=true 配置，后端启动时会尝试拉起 llama.cpp；这里会切换到本地服务。',
   'settings.providers.connectLocal': '连接本地服务',
   'settings.providers.localConnected': '已连接本地服务',

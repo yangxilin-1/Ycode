@@ -30,6 +30,7 @@ import type {
   ModelStreamEvent,
   RuntimeProviderSnapshot,
 } from './types.js'
+import { prepareRequestForContext } from './contextCompaction.js'
 import type {
   ToolDefinition,
   ToolExecutionContext,
@@ -528,7 +529,9 @@ export class AgentRuntime {
         : {}),
     }
 
-    for await (const event of this.providerAdapter.stream(request, args.snapshot, args.signal)) {
+    const compactedRequest = prepareRequestForContext(request, args.snapshot)
+
+    for await (const event of this.providerAdapter.stream(compactedRequest, args.snapshot, args.signal)) {
       translateAgentEvent(event, {
         activeToolBlocks,
         activeBlockTypes,

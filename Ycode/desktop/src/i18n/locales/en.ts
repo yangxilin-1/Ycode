@@ -75,7 +75,7 @@ export const en = {
   'settings.providers.officialDesc': 'Anthropic native — no API key required',
   'settings.providers.localName': 'Local Model',
   'settings.providers.localDesc': 'Connect to the local llama.cpp OpenAI-compatible server',
-  'settings.providers.localConfig': 'http://127.0.0.1:8012 · gemma-4-26B-A4B-it-UD-IQ3_S',
+  'settings.providers.localConfig': 'http://127.0.0.1:8012 · Qwen3.6-35B-A3B-UD-IQ3_XXS',
   'settings.providers.localHint': 'With LLAMA_CPP_AUTO_START=true, the backend will try to start llama.cpp on launch; this switches to the local service.',
   'settings.providers.connectLocal': 'Connect Local Service',
   'settings.providers.localConnected': 'Local Service Connected',

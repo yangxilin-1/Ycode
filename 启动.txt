@@ -13,6 +13,20 @@ cargo clean
 前端：cd desktop && bun run dev --host 127.0.0.1 --port 2024
 
 
-D:\A-work\model-project\Ycode-desk\cc-haha
-本地模型
-bun run src/local-model/index.ts
+
+
+Windows x64 打包
+
+D:\A-work\model-project\Ycode-desk\Ycode\desktop
+bun run build:windows-x64
+
+产物位置：
+Ycode\desktop\build-artifacts\windows-x64
+
+macOS Apple Silicon 打包
+
+cd /path/to/Ycode/desktop
+bun run build:macos-arm64
+
+产物位置：
+Ycode/desktop/build-artifacts/macos-arm64

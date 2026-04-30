@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 const runtimeDir = path.dirname(fileURLToPath(import.meta.url))
 const localRoot = path.resolve(runtimeDir, '..')
 
-const DEFAULT_MODEL_ALIAS = 'gemma-4-26B-A4B-it-UD-IQ3_S'
+const DEFAULT_MODEL_ALIAS = 'Qwen3.6-35B-A3B-UD-IQ3_XXS'
 const DEFAULT_CONFIG_FILE = 'llama.cpp.env'
 const DEFAULT_HOST = '127.0.0.1'
 const DEFAULT_PORT = 8012
@@ -21,11 +21,11 @@ LLAMA_CPP_AUTO_START=true
 LLAMA_CPP_STARTUP_TIMEOUT_SECONDS=240
 LLAMA_CPP_HOST=127.0.0.1
 LLAMA_CPP_PORT=8012
-LLAMA_CPP_MODEL_PATH=../../mode-b/models/gemma-4-26B-A4B/gemma-4-26B-A4B-it-UD-IQ3_S.gguf
-LLAMA_CPP_MMPROJ_PATH=../../mode-b/models/gemma-4-26B-A4B/mmproj-F16.gguf
-LLAMA_CPP_MODEL_ALIAS=gemma-4-26B-A4B-it-UD-IQ3_S
-LLAMA_CPP_CTX_SIZE=16384
-LLAMA_CPP_N_PREDICT=2048
+LLAMA_CPP_MODEL_PATH=models/Qwen3.6-35B-A3B/Qwen3.6-35B-A3B-UD-IQ3_XXS.gguf
+LLAMA_CPP_MMPROJ_PATH=models/Qwen3.6-35B-A3B/mmproj-F16.gguf
+LLAMA_CPP_MODEL_ALIAS=Qwen3.6-35B-A3B-UD-IQ3_XXS
+LLAMA_CPP_CTX_SIZE=262144
+LLAMA_CPP_N_PREDICT=131072
 LLAMA_CPP_N_GPU_LAYERS=99
 LLAMA_CPP_PARALLEL=1
 LLAMA_CPP_N_CPU_MOE_LAYERS=0
@@ -157,7 +157,7 @@ export class LocalLlamaService {
       ? resolveConfiguredPath(raw.LLAMA_CPP_BINARY_PATH, baseDir, configDir)
       : findLlamaServerBinary(sourceDir)
     const modelPath = resolveConfiguredPath(
-      raw.LLAMA_CPP_MODEL_PATH || '../../mode-b/models/gemma-4-26B-A4B/gemma-4-26B-A4B-it-UD-IQ3_S.gguf',
+      raw.LLAMA_CPP_MODEL_PATH || 'models/Qwen3.6-35B-A3B/Qwen3.6-35B-A3B-UD-IQ3_XXS.gguf',
       baseDir,
       configDir,
     )

@@ -37,6 +37,9 @@ const MANAGED_ENV_KEYS = [
 ] as const
 
 const DEFAULT_INDEX: ProvidersIndex = { activeId: null, providers: [] }
+const LOCAL_LLAMA_PRESET_ID = 'local-llama'
+const LOCAL_LLAMA_MODEL_FETCH_TIMEOUT_MS = 1500
+const DEFAULT_SETTINGS_MODEL = 'claude-sonnet-4-6'
 
 export class ProviderService {
   private static serverPort = 3456
@@ -115,12 +118,12 @@ export class ProviderService {
   // --- CRUD ---
 
   async listProviders(): Promise<{ providers: SavedProvider[]; activeId: string | null }> {
-    const index = await this.readIndex()
+    const index = await this.syncActiveLocalLlamaProvider(await this.readIndex())
     return { providers: index.providers, activeId: index.activeId }
   }
 
   async getProvider(id: string): Promise<SavedProvider> {
-    const index = await this.readIndex()
+    const index = await this.syncActiveLocalLlamaProvider(await this.readIndex())
     const provider = index.providers.find((p) => p.id === id)
     if (!provider) throw ApiError.notFound(`Provider not found: ${id}`)
     return provider
@@ -193,11 +196,13 @@ export class ProviderService {
 
     index.activeId = id
     await this.writeIndex(index)
+    const syncedIndex = await this.syncActiveLocalLlamaProvider(index)
+    const activeProvider = syncedIndex.providers.find((p) => p.id === id) ?? provider
 
-    if (provider.presetId === 'official') {
+    if (activeProvider.presetId === 'official') {
       await this.clearProviderFromSettings()
     } else {
-      await this.syncToSettings(provider)
+      await this.syncToSettings(activeProvider)
     }
   }
 
@@ -214,6 +219,8 @@ export class ProviderService {
     const settings = await this.readSettings()
     const existingEnv = (settings.env as Record<string, string>) || {}
     const models = normalizeModelMapping(provider.models)
+    const selectedModel = typeof settings.model === 'string' ? settings.model.trim() : ''
+    const providerModels = new Set(Object.values(models).filter(Boolean))
 
     const needsProxy = provider.apiFormat != null && provider.apiFormat !== 'anthropic'
     const baseUrl = needsProxy
@@ -229,8 +236,55 @@ export class ProviderService {
       ANTHROPIC_DEFAULT_SONNET_MODEL: models.sonnet,
       ANTHROPIC_DEFAULT_OPUS_MODEL: models.opus,
     }
+    if (!selectedModel || selectedModel === DEFAULT_SETTINGS_MODEL || !providerModels.has(selectedModel)) {
+      settings.model = models.main
+      delete settings.modelContext
+    }
 
     await this.writeSettings(settings)
+  }
+
+  private async syncActiveLocalLlamaProvider(index: ProvidersIndex): Promise<ProvidersIndex> {
+    if (!index.activeId) return index
+
+    const providerIndex = index.providers.findIndex((provider) => provider.id === index.activeId)
+    if (providerIndex < 0) return index
+
+    const provider = index.providers[providerIndex]
+    if (!isLocalLlamaProvider(provider)) return index
+
+    const latest = await this.resolveLatestLocalLlamaProvider(provider)
+    if (!latest?.modelAlias) return index
+
+    const models = modelMappingFor(latest.modelAlias)
+    const updated: SavedProvider = {
+      ...provider,
+      baseUrl: latest.baseUrl || provider.baseUrl,
+      apiFormat: 'openai_chat',
+      models,
+    }
+
+    if (!hasProviderChanged(provider, updated)) return index
+
+    const nextIndex: ProvidersIndex = {
+      ...index,
+      providers: [...index.providers],
+    }
+    nextIndex.providers[providerIndex] = updated
+
+    await this.writeIndex(nextIndex)
+    await this.syncToSettings(updated)
+    return nextIndex
+  }
+
+  private async resolveLatestLocalLlamaProvider(
+    provider: SavedProvider,
+  ): Promise<{ baseUrl: string; modelAlias: string } | null> {
+    const baseUrl = provider.baseUrl
+    const runningModel = await fetchRunningLlamaModel(baseUrl)
+    if (!runningModel) return null
+
+    return { baseUrl, modelAlias: runningModel }
   }
 
   private async clearProviderFromSettings(): Promise<void> {
@@ -310,9 +364,9 @@ export class ProviderService {
     apiKey: string
     apiFormat: ApiFormat
   } | null> {
-    const index = await this.readIndex()
-    if (!index.activeId) return null
-    const provider = index.providers.find((p) => p.id === index.activeId)
+    const { providers, activeId } = await this.listProviders()
+    if (!activeId) return null
+    const provider = providers.find((p) => p.id === activeId)
     if (!provider) return null
     return {
       baseUrl: provider.baseUrl,
@@ -519,6 +573,64 @@ function normalizeModelMapping(models: SavedProvider['models']): SavedProvider['
     sonnet: models.sonnet.trim() || main,
     opus: models.opus.trim() || main,
   }
+}
+
+function isLocalLlamaProvider(provider: SavedProvider): boolean {
+  return provider.presetId === LOCAL_LLAMA_PRESET_ID
+}
+
+function modelMappingFor(modelAlias: string): SavedProvider['models'] {
+  return {
+    main: modelAlias,
+    haiku: modelAlias,
+    sonnet: modelAlias,
+    opus: modelAlias,
+  }
+}
+
+function hasProviderChanged(current: SavedProvider, next: SavedProvider): boolean {
+  return (
+    current.baseUrl !== next.baseUrl ||
+    current.apiFormat !== next.apiFormat ||
+    current.models.main !== next.models.main ||
+    current.models.haiku !== next.models.haiku ||
+    current.models.sonnet !== next.models.sonnet ||
+    current.models.opus !== next.models.opus
+  )
+}
+
+async function fetchRunningLlamaModel(baseUrl: string): Promise<string | undefined> {
+  try {
+    const response = await fetch(`${trimTrailingSlash(baseUrl)}/v1/models`, {
+      signal: AbortSignal.timeout(LOCAL_LLAMA_MODEL_FETCH_TIMEOUT_MS),
+    })
+    if (!response.ok) return undefined
+
+    const body = await response.json() as Record<string, unknown>
+    const data = Array.isArray(body.data) ? body.data : []
+    const firstDataModel = data[0]
+    if (firstDataModel && typeof firstDataModel === 'object') {
+      const id = (firstDataModel as Record<string, unknown>).id
+      if (typeof id === 'string' && id.trim()) return id.trim()
+    }
+
+    const models = Array.isArray(body.models) ? body.models : []
+    const firstModel = models[0]
+    if (firstModel && typeof firstModel === 'object') {
+      const value =
+        (firstModel as Record<string, unknown>).model ||
+        (firstModel as Record<string, unknown>).name ||
+        (firstModel as Record<string, unknown>).id
+      if (typeof value === 'string' && value.trim()) return value.trim()
+    }
+  } catch {
+    // The env alias remains the source of truth when the server is not reachable.
+  }
+  return undefined
+}
+
+function trimTrailingSlash(value: string): string {
+  return value.replace(/\/+$/, '')
 }
 
 function validateResponseBody(

@@ -1,0 +1,11 @@
+backend/data/
+backend/.pytest_cache/
+backend/**/__pycache__/
+backend/**/*.pyc
+
+web/node_modules/
+web/dist/
+web/tmp-esbuild/
+.npm-cache/
+
+*.log

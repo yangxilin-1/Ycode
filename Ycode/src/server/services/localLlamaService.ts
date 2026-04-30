@@ -26,7 +26,7 @@ type RuntimeModule = {
 }
 
 const DEFAULT_BASE_URL = 'http://127.0.0.1:8012'
-const DEFAULT_MODEL_ALIAS = 'gemma-4-26B-A4B-it-UD-IQ3_S'
+const DEFAULT_MODEL_ALIAS = 'Qwen3.6-35B-A3B-UD-IQ3_XXS'
 
 let runtimePromise: Promise<RuntimeModule> | null = null
 

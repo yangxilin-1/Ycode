@@ -1,0 +1,21 @@
+fastapi==0.135.1
+httpx==0.28.1
+numpy==2.4.2
+openpyxl==3.1.5
+pydantic==2.12.5
+PyJWT==2.10.1
+pypdf==6.9.1
+python-docx==1.2.0
+python-multipart==0.0.22
+cryptography==46.0.5
+# torch 版本与 CUDA 绑定，按本地环境安装（pip install torch --index-url ...）
+torch>=2.10.0
+transformers==5.3.0
+uvicorn==0.41.0
+# WebSocket 支持
+websockets==16.0
+# HTML 正文提取（比正则准确得多）
+trafilatura==2.0.0
+# PDF 导出
+xhtml2pdf==0.2.17
+# 新增 Provider 支持（已通过 httpx 实现，无需额外依赖）

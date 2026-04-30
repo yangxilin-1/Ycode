@@ -114,6 +114,79 @@ describe('ChatEngine', () => {
     })
   })
 
+  test('recovers chat max_tokens turns before completing', async () => {
+    const { sessionId } = await sessionService.createSession(undefined, 'chat')
+    const requests: ChatModelRequest[] = []
+
+    const snapshot: RuntimeProviderSnapshot = {
+      providerId: 'test-provider',
+      providerName: 'Test Provider',
+      apiFormat: 'anthropic',
+      baseUrl: 'https://example.invalid',
+      model: 'test-model',
+      auth: { type: 'api-key', value: 'sk-test' },
+      createdAt: new Date().toISOString(),
+    }
+
+    const providerAdapter = {
+      async resolveSnapshot() {
+        return snapshot
+      },
+      async *stream(request: ChatModelRequest) {
+        requests.push(request)
+        yield { event: 'message_start', data: { message: { usage: { input_tokens: requests.length } } } }
+        yield { event: 'content_block_start', data: { index: 0, content_block: { type: 'text', text: '' } } }
+        yield {
+          event: 'content_block_delta',
+          data: {
+            index: 0,
+            delta: {
+              type: 'text_delta',
+              text: requests.length === 1 ? '第一段' : '继续完成',
+            },
+          },
+        }
+        yield { event: 'content_block_stop', data: { index: 0 } }
+        yield {
+          event: 'message_delta',
+          data: {
+            delta: {
+              stop_reason: requests.length === 1 ? 'max_tokens' : 'end_turn',
+            },
+            usage: { output_tokens: 4 },
+          },
+        }
+        yield { event: 'message_stop', data: {} }
+      },
+    }
+
+    const engine = new ChatEngine({
+      providerAdapter: providerAdapter as any,
+      sessionStore: sessionService as any,
+    })
+
+    const events = []
+    for await (const event of engine.sendMessage({
+      sessionId,
+      content: '写一段长回复',
+      signal: new AbortController().signal,
+      settings: { mode: 'chat' },
+    })) {
+      events.push(event)
+    }
+
+    expect(requests).toHaveLength(2)
+    expect(requests[1]!.messages.at(-1)).toMatchObject({
+      role: 'user',
+      content: expect.stringContaining('Output token limit hit. Resume directly'),
+    })
+    expect(events).toContainEqual({ type: 'content_delta', text: '继续完成' })
+    expect(events.at(-1)).toEqual({
+      type: 'message_complete',
+      usage: { input_tokens: 2, output_tokens: 4 },
+    })
+  })
+
   test('blocks chat prompts through UserPromptSubmit hooks before model calls', async () => {
     const { sessionId } = await sessionService.createSession(undefined, 'chat')
     let modelCalled = false

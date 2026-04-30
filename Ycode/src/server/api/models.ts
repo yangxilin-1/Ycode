@@ -118,13 +118,15 @@ async function handleModelsList(): Promise<Response> {
 
 async function handleCurrentModel(req: Request): Promise<Response> {
   if (req.method === 'GET') {
+    // listProviders() also refreshes the active local llama.cpp model from the
+    // shared local env/running server before settings are read.
+    const { providers, activeId } = await providerService.listProviders()
     const settings = await settingsService.getUserSettings()
     const explicitModel = (settings.model as string) || ''
     const contextTier = (settings.modelContext as string) || undefined
     const env = (settings.env as Record<string, string>) || {}
 
     // Build the full model list: prefer active provider's models, fall back to defaults
-    const { providers, activeId } = await providerService.listProviders()
     const activeProvider = activeId ? providers.find((p) => p.id === activeId) : null
 
     let currentModelId: string

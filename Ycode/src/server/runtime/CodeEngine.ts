@@ -40,13 +40,12 @@ import {
   type HookRuntime,
 } from './HookRuntime.js'
 import { buildDesktopIdentityPrompt } from './identityPrompt.js'
+import { prepareRequestForContext } from './contextCompaction.js'
 
 const DEFAULT_MAX_TOKENS = 32_000
 const MAX_OUTPUT_TOKENS_UPPER_LIMIT = 64_000
 const CAPPED_DEFAULT_MAX_TOKENS = 8_000
 const MAX_OUTPUT_TOKENS_RECOVERY_LIMIT = 3
-const DEFAULT_MAX_TOOL_LOOPS = 8
-const COMPUTER_USE_MAX_TOOL_LOOPS = 24
 const MAX_OUTPUT_TOKENS_RECOVERY_PROMPT =
   'Output token limit hit. Resume directly - no apology, no recap of what you were doing. Pick up mid-thought if that is where the cut happened. Break remaining work into smaller pieces.'
 const TOOL_INPUT_RECOVERY_PROMPT =
@@ -183,9 +182,8 @@ export class CodeEngine implements ConversationEngine {
       await this.prepareTools(workDir)
       const toolDefinitions = this.tools.getDefinitions()
       const computerUseRouting = resolveComputerUseRouting(expandedContent, toolDefinitions)
-      const maxToolLoops = computerUseRouting ? COMPUTER_USE_MAX_TOOL_LOOPS : DEFAULT_MAX_TOOL_LOOPS
       let parentUuid = userUuid
-      let loopStart = 0
+      let loop = 0
       let maxOutputTokensRecoveryCount = 0
 
       const directIntent = resolveComputerUseDirectIntent(expandedContent, toolDefinitions)
@@ -208,10 +206,10 @@ export class CodeEngine implements ConversationEngine {
           return
         }
         messages.push(...directResult.modelMessages)
-        loopStart = 2
+        loop = 2
       }
 
-      for (let loop = loopStart; loop < maxToolLoops; loop++) {
+      while (true) {
         const assistantTurn = yield* this.runAssistantTurn({
           input,
           snapshot,
@@ -317,21 +315,8 @@ export class CodeEngine implements ConversationEngine {
           persistedToolResults,
         )
         messages.push({ role: 'user', content: modelToolResults })
+        loop++
       }
-
-      yield {
-        type: 'error',
-        code: 'TOOL_LOOP_LIMIT',
-        message: computerUseRouting
-          ? 'Computer Use paused after many desktop actions. Send “继续” to keep going from the current app state.'
-          : 'The code agent paused after too many tool steps. Send “继续” to keep going.',
-      }
-      yield* this.completeMessage({
-        input,
-        workDir,
-        usage,
-        reason: 'tool_loop_limit',
-      })
     } finally {
       await Promise.resolve(
         (this.tools as Partial<Pick<ToolRuntime, 'cleanupSessionTurn'>>)
@@ -499,8 +484,10 @@ export class CodeEngine implements ConversationEngine {
       }
     }
 
+    const compactedRequest = prepareRequestForContext(request, args.snapshot)
+
     for await (const event of this.providerAdapter.stream(
-      request,
+      compactedRequest,
       args.snapshot,
       args.input.signal,
     )) {

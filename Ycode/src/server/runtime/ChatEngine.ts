@@ -36,11 +36,13 @@ import {
   type HookRuntime,
 } from './HookRuntime.js'
 import { buildDesktopIdentityPrompt } from './identityPrompt.js'
+import { prepareRequestForContext } from './contextCompaction.js'
 
 const DEFAULT_MAX_TOKENS = 4096
-const DEFAULT_MAX_TOOL_LOOPS = 6
-const COMPUTER_USE_MAX_TOOL_LOOPS = 18
+const MAX_OUTPUT_TOKENS_RECOVERY_LIMIT = 3
 const MAX_ATTACHED_TEXT_CHARS = 40_000
+const MAX_OUTPUT_TOKENS_RECOVERY_PROMPT =
+  'Output token limit hit. Resume directly - no apology, no recap of what you were doing. Pick up mid-thought if that is where the cut happened. Break remaining work into smaller pieces.'
 
 type ChatEngineOptions = {
   providerAdapter?: ProviderAdapter
@@ -146,9 +148,9 @@ export class ChatEngine implements ConversationEngine {
       const usage: TokenUsage = { input_tokens: 0, output_tokens: 0 }
       const toolDefinitions = this.tools.getDefinitions()
       const computerUseRouting = resolveComputerUseRouting(input.content, toolDefinitions)
-      const maxToolLoops = computerUseRouting ? COMPUTER_USE_MAX_TOOL_LOOPS : DEFAULT_MAX_TOOL_LOOPS
       let parentUuid = userUuid
-      let loopStart = 0
+      let loop = 0
+      let maxOutputTokensRecoveryCount = 0
 
       const directIntent = resolveComputerUseDirectIntent(input.content, toolDefinitions)
       if (directIntent) {
@@ -168,10 +170,10 @@ export class ChatEngine implements ConversationEngine {
           return
         }
         messages.push(...directResult.modelMessages)
-        loopStart = 2
+        loop = 2
       }
 
-      for (let loop = loopStart; loop < maxToolLoops; loop++) {
+      while (true) {
         const assistantTurn = yield* this.runAssistantTurn({
           input,
           snapshot,
@@ -184,6 +186,42 @@ export class ChatEngine implements ConversationEngine {
         })
 
         if (assistantTurn.failed) return
+
+        if (isRecoverableMaxOutputStop(assistantTurn.stopReason)) {
+          if (maxOutputTokensRecoveryCount >= MAX_OUTPUT_TOKENS_RECOVERY_LIMIT) {
+            yield {
+              type: 'error',
+              code: 'MAX_OUTPUT_TOKENS',
+              message: 'Claude stopped because it reached the output token limit before finishing the response.',
+            }
+            yield* this.completeMessage({
+              input,
+              usage,
+              reason: 'max_output_tokens',
+            })
+            return
+          }
+
+          const resumableBlocks = assistantTurn.blocks.filter(
+            (block) => block.type !== 'tool_use',
+          )
+          if (resumableBlocks.length > 0) {
+            parentUuid = await this.sessionStore.appendAssistantMessage(
+              input.sessionId,
+              resumableBlocks as Array<Record<string, unknown>>,
+              { model: snapshot.model, parentUuid },
+            ) ?? parentUuid
+            messages.push({ role: 'assistant', content: resumableBlocks })
+          }
+          messages.push({
+            role: 'user',
+            content: MAX_OUTPUT_TOKENS_RECOVERY_PROMPT,
+          })
+          maxOutputTokensRecoveryCount++
+          continue
+        }
+
+        maxOutputTokensRecoveryCount = 0
 
         const persistedBlocks =
           assistantTurn.blocks.length > 0
@@ -231,20 +269,8 @@ export class ChatEngine implements ConversationEngine {
 
         await this.sessionStore.appendUserMessage(input.sessionId, persistedToolResults)
         messages.push({ role: 'user', content: modelToolResults })
+        loop++
       }
-
-      yield {
-        type: 'error',
-        code: 'TOOL_LOOP_LIMIT',
-        message: computerUseRouting
-          ? 'Computer Use paused after many desktop actions. Send “继续” to keep going from the current app state.'
-          : 'Chat mode paused after too many tool steps. Send “继续” to keep going.',
-      }
-      yield* this.completeMessage({
-        input,
-        usage,
-        reason: 'tool_loop_limit',
-      })
     } finally {
       await Promise.resolve(
         (this.tools as Partial<Pick<ChatToolRuntime, 'cleanupSessionTurn'>>)
@@ -359,6 +385,7 @@ export class ChatEngine implements ConversationEngine {
     blocks: ChatContentBlock[]
     toolCalls: ToolCall[]
     failed: boolean
+    stopReason: string | null
   }> {
     yield { type: 'status', state: 'thinking' }
 
@@ -368,6 +395,7 @@ export class ChatEngine implements ConversationEngine {
     const activeBlockTypes = new Map<number, 'text' | 'thinking' | 'tool_use'>()
     let currentText = ''
     let failed = false
+    let stopReason: string | null = null
 
     const systemHints = [buildDesktopIdentityPrompt(args.snapshot.model)]
 
@@ -400,9 +428,10 @@ export class ChatEngine implements ConversationEngine {
       systemHints.push(formatLifecycleHookContext('SessionStart', args.sessionStartContext))
     }
     request.system = systemHints.join('\n\n')
+    const compactedRequest = prepareRequestForContext(request, args.snapshot)
 
     for await (const event of this.providerAdapter.stream(
-      request,
+      compactedRequest,
       args.snapshot,
       args.input.signal,
     )) {
@@ -418,6 +447,9 @@ export class ChatEngine implements ConversationEngine {
           if (!currentText) return
           assistantBlocks.push({ type: 'text', text: currentText })
           currentText = ''
+        },
+        setStopReason(reason) {
+          stopReason = reason
         },
         addToolCall(toolCall) {
           assistantBlocks.push({
@@ -436,7 +468,7 @@ export class ChatEngine implements ConversationEngine {
       }
 
       if (failed) {
-        return { blocks: assistantBlocks, toolCalls, failed: true }
+        return { blocks: assistantBlocks, toolCalls, failed: true, stopReason }
       }
     }
 
@@ -444,7 +476,7 @@ export class ChatEngine implements ConversationEngine {
       assistantBlocks.push({ type: 'text', text: currentText })
     }
 
-    return { blocks: assistantBlocks, toolCalls, failed: false }
+    return { blocks: assistantBlocks, toolCalls, failed: false, stopReason }
   }
 
   private async loadHistory(sessionId: string): Promise<ChatModelMessage[]> {
@@ -704,6 +736,7 @@ type TranslateContext = {
   activeBlockTypes: Map<number, 'text' | 'thinking' | 'tool_use'>
   appendText(text: string): void
   closeTextBlock(): void
+  setStopReason(reason: string | null): void
   addToolCall(toolCall: ToolCall): void
 }
 
@@ -813,6 +846,8 @@ function translateModelEvent(
 
     case 'message_delta': {
       const usage = event.data.usage as Record<string, unknown> | undefined
+      const delta = event.data.delta as Record<string, unknown> | undefined
+      context.setStopReason(typeof delta?.stop_reason === 'string' ? delta.stop_reason : null)
       copyUsage(usage, context.usage)
       return []
     }
@@ -1127,6 +1162,10 @@ function describeToolCall(name: string, input: Record<string, unknown>): string 
     return `Fetch ${input.url}`
   }
   return name
+}
+
+function isRecoverableMaxOutputStop(stopReason: string | null): boolean {
+  return stopReason === 'max_tokens' || stopReason === 'model_context_window_exceeded'
 }
 
 export const chatEngine = new ChatEngine()
