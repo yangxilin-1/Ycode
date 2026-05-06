@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Check, Copy } from 'lucide-react'
 import { copyTextToClipboard } from '../chat/clipboard'
 
 type Props = {
@@ -41,8 +42,8 @@ export function CopyButton({
 
   const currentLabel = copied ? copiedLabel : label
   const buttonText = copied
-    ? (displayCopiedLabel ?? copiedLabel)
-    : (displayLabel ?? label)
+    ? displayCopiedLabel
+    : displayLabel
 
   return (
     <button
@@ -52,7 +53,13 @@ export function CopyButton({
       aria-label={currentLabel}
       title={currentLabel}
     >
-      {buttonText}
+      {buttonText ? (
+        buttonText
+      ) : copied ? (
+        <Check className="h-3.5 w-3.5" aria-hidden="true" />
+      ) : (
+        <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+      )}
     </button>
   )
 }

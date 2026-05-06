@@ -178,6 +178,9 @@
   --color-text-primary: #1A1A2E;
   --color-text-secondary: #58637A;
   --color-text-tertiary: #8591A9;
+  --color-tool-text: #4F6F9D;
+  --color-tool-text-muted: #7F90AE;
+  --color-tool-text-active: #425FC4;
 
   /* Info surface */
   --color-surface-info: var(--color-surface-container-low);
@@ -316,6 +319,9 @@
   --color-text-primary: #E7E9EE;
   --color-text-secondary: #ADB3BD;
   --color-text-tertiary: #7B828E;
+  --color-tool-text: #9CAADE;
+  --color-tool-text-muted: #788091;
+  --color-tool-text-active: #B9AEFF;
 
   --color-surface-info: rgba(27, 28, 31, 0.92);
   --color-brand: #B9AEFF;

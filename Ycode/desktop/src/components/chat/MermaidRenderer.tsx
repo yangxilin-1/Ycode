@@ -270,7 +270,7 @@ export function MermaidRenderer({ code }: Props) {
             </button>
             <CopyButton
               text={code}
-              className="rounded-md border border-[var(--color-outline-variant)]/40 bg-[var(--color-surface-container-lowest)] px-2 py-1 text-[11px] text-[var(--color-text-tertiary)] transition-colors hover:bg-[var(--color-surface-container-high)] hover:text-[var(--color-text-primary)]"
+              className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-[var(--color-outline-variant)]/40 bg-[var(--color-surface-container-lowest)] text-[var(--color-text-tertiary)] transition-colors hover:bg-[var(--color-surface-container-high)] hover:text-[var(--color-text-primary)]"
             />
           </div>
         </div>
@@ -321,7 +321,7 @@ export function MermaidRenderer({ code }: Props) {
               </div>
               <CopyButton
                 text={code}
-                className="rounded-md border border-[var(--color-border)] px-2.5 py-1 text-[11px] text-[var(--color-text-tertiary)] transition-colors hover:text-[var(--color-text-primary)]"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-[var(--color-border)] text-[var(--color-text-tertiary)] transition-colors hover:text-[var(--color-text-primary)]"
               />
             </div>
           </div>

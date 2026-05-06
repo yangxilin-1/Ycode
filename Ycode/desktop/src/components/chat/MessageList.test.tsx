@@ -335,6 +335,130 @@ describe('MessageList nested tool calls', () => {
     )
   })
 
+  it('hides raw think tags from assistant text and compact process notes', () => {
+    useChatStore.setState({
+      sessions: {
+        [ACTIVE_TAB]: makeSessionState({
+          messages: [
+            {
+              id: 'assistant-prelude',
+              type: 'assistant_text',
+              content: '<think>\n\n</think>\n\nCreating files.',
+              timestamp: 1,
+            },
+            {
+              id: 'tool-write',
+              type: 'tool_use',
+              toolName: 'Write',
+              toolUseId: 'write-1',
+              input: { file_path: 'index.html', content: '<main></main>' },
+              timestamp: 2,
+            },
+            {
+              id: 'result-write',
+              type: 'tool_result',
+              toolUseId: 'write-1',
+              content: 'ok',
+              isError: false,
+              timestamp: 3,
+            },
+            {
+              id: 'assistant-final',
+              type: 'assistant_text',
+              content: '<think>hidden reasoning</think>\nDone.',
+              timestamp: 4,
+            },
+          ],
+        }),
+      },
+    })
+
+    render(<MessageList />)
+
+    expect(screen.queryByText(/<think>/i)).toBeNull()
+    expect(screen.queryByText(/<\/think>/i)).toBeNull()
+    expect(screen.queryByText(/hidden reasoning/i)).toBeNull()
+    expect(screen.getByText('Done.')).toBeTruthy()
+
+    fireEvent.click(screen.getByText('Activity'))
+
+    expect(screen.getByText('Creating files.')).toBeTruthy()
+    expect(screen.queryByText(/<think>/i)).toBeNull()
+  })
+
+  it('hides unfinished streaming think blocks until visible text arrives', () => {
+    useChatStore.setState({
+      sessions: {
+        [ACTIVE_TAB]: makeSessionState({
+          chatState: 'streaming',
+          streamingText: '<think>still reasoning',
+        }),
+      },
+    })
+
+    const { rerender } = render(<MessageList />)
+
+    expect(screen.queryByText(/still reasoning/i)).toBeNull()
+    expect(screen.queryByText(/<think>/i)).toBeNull()
+
+    useChatStore.setState({
+      sessions: {
+        [ACTIVE_TAB]: makeSessionState({
+          chatState: 'streaming',
+          streamingText: '<think>still reasoning</think>\nVisible answer.',
+        }),
+      },
+    })
+    rerender(<MessageList />)
+
+    expect(screen.getByText('Visible answer.')).toBeTruthy()
+    expect(screen.queryByText(/still reasoning/i)).toBeNull()
+  })
+
+  it('does not render TodoWrite internals in the transcript', () => {
+    useChatStore.setState({
+      sessions: {
+        [ACTIVE_TAB]: makeSessionState({
+          messages: [
+            {
+              id: 'tool-todo',
+              type: 'tool_use',
+              toolName: 'TodoWrite',
+              toolUseId: 'todo-1',
+              input: {
+                todos: [
+                  { content: 'Create files', status: 'in_progress' },
+                  { content: 'Verify output', status: 'pending' },
+                ],
+              },
+              timestamp: 1,
+            },
+            {
+              id: 'result-todo',
+              type: 'tool_result',
+              toolUseId: 'todo-1',
+              content: 'Updated 2 todos.',
+              isError: false,
+              timestamp: 2,
+            },
+            {
+              id: 'assistant-final',
+              type: 'assistant_text',
+              content: 'Continuing with the implementation.',
+              timestamp: 3,
+            },
+          ],
+        }),
+      },
+    })
+
+    render(<MessageList />)
+
+    expect(screen.queryByText('TodoWrite')).toBeNull()
+    expect(screen.queryByText('Updated 2 todos.')).toBeNull()
+    expect(screen.getByText('Continuing with the implementation.')).toBeTruthy()
+  })
+
   it('folds short tool prelude text into one completed process group', () => {
     useChatStore.setState({
       sessions: {
@@ -405,6 +529,78 @@ describe('MessageList nested tool calls', () => {
     expect(screen.getByText('继续创建笔记页面组件：')).toBeTruthy()
     expect(screen.getByText('现在创建 HTML 入口文件：')).toBeTruthy()
     expect(screen.getByText('完成了。')).toBeTruthy()
+  })
+
+  it('keeps multi-step process text folded while leaving the final answer visible', () => {
+    useChatStore.setState({
+      sessions: {
+        [ACTIVE_TAB]: makeSessionState({
+          messages: [
+            {
+              id: 'assistant-step-1',
+              type: 'assistant_text',
+              content: '我先检查页面结构和样式入口，确定需要改哪些文件。',
+              timestamp: 1,
+            },
+            {
+              id: 'tool-read',
+              type: 'tool_use',
+              toolName: 'Read',
+              toolUseId: 'read-1',
+              input: { file_path: '/tmp/App.vue' },
+              timestamp: 2,
+            },
+            {
+              id: 'result-read',
+              type: 'tool_result',
+              toolUseId: 'read-1',
+              content: '<template>App</template>',
+              isError: false,
+              timestamp: 3,
+            },
+            {
+              id: 'assistant-step-2',
+              type: 'assistant_text',
+              content: '接着更新珠宝作品集的视觉样式。',
+              timestamp: 4,
+            },
+            {
+              id: 'tool-write',
+              type: 'tool_use',
+              toolName: 'Write',
+              toolUseId: 'write-1',
+              input: { file_path: '/tmp/App.vue', content: '<template>Jewelry</template>' },
+              timestamp: 5,
+            },
+            {
+              id: 'result-write',
+              type: 'tool_result',
+              toolUseId: 'write-1',
+              content: 'ok',
+              isError: false,
+              timestamp: 6,
+            },
+            {
+              id: 'assistant-final',
+              type: 'assistant_text',
+              content: '✅ 珠宝设计作品集已优化完成！',
+              timestamp: 7,
+            },
+          ],
+        }),
+      },
+    })
+
+    render(<MessageList />)
+
+    expect(screen.getAllByText('Activity')).toHaveLength(1)
+    expect(screen.getByText('✅ 珠宝设计作品集已优化完成！')).toBeTruthy()
+    expect(screen.queryByText('我先检查页面结构和样式入口，确定需要改哪些文件。')).toBeNull()
+
+    fireEvent.click(screen.getByText('Activity'))
+
+    expect(screen.getByText('我先检查页面结构和样式入口，确定需要改哪些文件。')).toBeTruthy()
+    expect(screen.getByText('接着更新珠宝作品集的视觉样式。')).toBeTruthy()
   })
 
   it('shows a changed files summary after the assistant answer completes', () => {

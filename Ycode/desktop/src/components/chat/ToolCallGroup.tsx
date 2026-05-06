@@ -73,6 +73,10 @@ function isAgentToolName(toolName: string): boolean {
   return toolName === 'Agent' || toolName === 'agent'
 }
 
+function isHiddenToolName(toolName: string): boolean {
+  return toolName === 'TodoWrite'
+}
+
 export function ToolCallGroup({
   toolCalls,
   resultMap,
@@ -81,12 +85,15 @@ export function ToolCallGroup({
   isStreaming,
   compact = false,
 }: Props) {
-  const allAgents = toolCalls.every((toolCall) => isAgentToolName(toolCall.toolName))
+  const visibleToolCalls = toolCalls.filter((toolCall) => !isHiddenToolName(toolCall.toolName))
+  if (visibleToolCalls.length === 0) return null
+
+  const allAgents = visibleToolCalls.every((toolCall) => isAgentToolName(toolCall.toolName))
 
   if (allAgents) {
     return (
       <AgentToolGroup
-        toolCalls={toolCalls}
+        toolCalls={visibleToolCalls}
         resultMap={resultMap}
         childToolCallsByParent={childToolCallsByParent}
         agentTaskNotifications={agentTaskNotifications}
@@ -99,7 +106,7 @@ export function ToolCallGroup({
   if (compact) {
     return (
       <div className="space-y-0.5">
-        {toolCalls.map((toolCall) => (
+        {visibleToolCalls.map((toolCall) => (
           <ToolCallTree
             key={toolCall.id}
             toolCall={toolCall}
@@ -113,8 +120,8 @@ export function ToolCallGroup({
   }
 
   // Single tool call — render directly without group wrapper
-  if (toolCalls.length === 1) {
-    const tc = toolCalls[0]!
+  if (visibleToolCalls.length === 1) {
+    const tc = visibleToolCalls[0]!
     return (
       <ToolCallTree
         toolCall={tc}
@@ -127,7 +134,7 @@ export function ToolCallGroup({
 
   return (
     <ToolCallGroupMulti
-      toolCalls={toolCalls}
+      toolCalls={visibleToolCalls}
       resultMap={resultMap}
       childToolCallsByParent={childToolCallsByParent}
       agentTaskNotifications={agentTaskNotifications}
@@ -487,7 +494,8 @@ function ToolCallTree({
   compact?: boolean
 }) {
   const result = resultMap.get(toolCall.toolUseId)
-  const childToolCalls = childToolCallsByParent.get(toolCall.toolUseId) ?? []
+  const childToolCalls = (childToolCallsByParent.get(toolCall.toolUseId) ?? [])
+    .filter((childToolCall) => !isHiddenToolName(childToolCall.toolName))
 
   return (
     <div className={compact ? 'space-y-1' : ''}>

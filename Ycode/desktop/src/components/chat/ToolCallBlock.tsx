@@ -3,13 +3,20 @@ import { RotateCcw } from 'lucide-react'
 import { CodeViewer } from './CodeViewer'
 import { DiffViewer } from './DiffViewer'
 import { TerminalChrome } from './TerminalChrome'
-import { CopyButton } from '../shared/CopyButton'
 import { useChatStore } from '../../stores/chatStore'
 import { useTabStore } from '../../stores/tabStore'
 import { useTranslation } from '../../i18n'
 import type { TranslationKey } from '../../i18n'
 import { InlineImageGallery } from './InlineImageGallery'
 import type { AgentTaskNotification, ToolResultMetadata } from '../../types/chat'
+import {
+  getEditNewString,
+  getEditOldString,
+  getPatchInput,
+  getPreviewFilePath,
+  getWriteFileContent,
+  normalizePreviewToolInput,
+} from './toolInputPreview'
 
 type Props = {
   toolName: string
@@ -68,7 +75,7 @@ const TOOL_ICONS: Record<string, string> = {
 }
 
 function ToolIcon({ name }: { name: string }) {
-  const className = "w-[14px] h-[14px] text-[var(--color-text-tertiary)]"
+  const className = "w-[14px] h-[14px] text-[var(--color-tool-text-muted)]"
   switch (name) {
     case 'terminal':
       return (<svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="4 17 10 11 4 5" /><line x1="12" y1="19" x2="20" y2="19" /></svg>)
@@ -118,9 +125,9 @@ export function ToolCallBlock({ toolName, toolUseId, input, result, compact = fa
   const activeSessionId = useTabStore((s) => s.activeTabId)
   const chatState = useChatStore((s) => activeSessionId ? s.sessions[activeSessionId]?.chatState : undefined)
   const rollbackPatch = useChatStore((s) => s.rollbackPatch)
-  const obj = input && typeof input === 'object' ? (input as Record<string, unknown>) : {}
+  const obj = useMemo(() => normalizePreviewToolInput(toolName, input), [input, toolName])
   const icon = TOOL_ICONS[toolName] || 'build'
-  const filePath = typeof obj.file_path === 'string' ? obj.file_path : ''
+  const filePath = getPreviewFilePath(obj)
   const summary = getToolSummary(toolName, obj, t)
   const outputSummary = getToolResultSummary(
     toolName,
@@ -166,17 +173,17 @@ export function ToolCallBlock({ toolName, toolUseId, input, result, compact = fa
   }
   const actionLabel = getToolActionLabel(toolName, result?.isError === true, Boolean(result), t, obj)
   const rowClassName = compact
-    ? 'group/tool flex min-h-7 w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12px] transition-colors hover:bg-[var(--color-surface-hover)]/55 hover:text-[var(--color-text-primary)]'
-    : 'group/tool inline-flex min-h-7 max-w-full items-center gap-2 px-0.5 py-1 text-left text-[12px] transition-colors hover:text-[var(--color-text-primary)]'
+    ? 'group/tool flex min-h-7 w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12px] transition-colors hover:bg-[var(--color-surface-hover)]/55 hover:text-[var(--color-tool-text-active)]'
+    : 'group/tool inline-flex min-h-7 max-w-full items-center gap-2 px-0.5 py-1 text-left text-[12px] transition-colors hover:text-[var(--color-tool-text-active)]'
   const targetClassName = compact
-    ? 'min-w-0 flex-1 truncate text-[11px] text-[var(--color-text-tertiary)]'
-    : 'min-w-0 max-w-[360px] truncate text-[11px] text-[var(--color-text-tertiary)]'
+    ? 'min-w-0 flex-1 truncate text-[11px] text-[var(--color-tool-text-muted)]'
+    : 'min-w-0 max-w-[360px] truncate text-[11px] text-[var(--color-tool-text-muted)]'
   const outputClassName = compact
     ? `min-w-0 max-w-[45%] truncate text-[10px] ${
-        result?.isError ? 'text-[var(--color-error)]' : 'text-[var(--color-text-tertiary)]'
+        result?.isError ? 'text-[var(--color-error)]' : 'text-[var(--color-tool-text-muted)]'
       }`
     : `shrink-0 text-[10px] ${
-        result?.isError ? 'text-[var(--color-error)]' : 'text-[var(--color-text-tertiary)]'
+        result?.isError ? 'text-[var(--color-error)]' : 'text-[var(--color-tool-text-muted)]'
       }`
   const detailClassName = compact
     ? 'ml-6 mt-1 space-y-2 border-l border-[var(--color-border)]/50 px-3 py-2'
@@ -197,7 +204,7 @@ export function ToolCallBlock({ toolName, toolUseId, input, result, compact = fa
           result?.isError
             ? 'text-[var(--color-error)]'
             : result
-              ? 'text-[var(--color-text-tertiary)]'
+              ? 'text-[var(--color-tool-text-muted)]'
               : 'text-[var(--color-brand)]'
         }`}>
           {result?.isError ? (
@@ -206,7 +213,7 @@ export function ToolCallBlock({ toolName, toolUseId, input, result, compact = fa
             <ToolIcon name={icon} />
           )}
         </span>
-        <span className="shrink-0 font-medium text-[var(--color-text-secondary)]">
+        <span className="shrink-0 font-medium text-[var(--color-tool-text)]">
           {actionLabel}
         </span>
         {filePath ? (
@@ -226,7 +233,7 @@ export function ToolCallBlock({ toolName, toolUseId, input, result, compact = fa
           </span>
         )}
         {expandable && (
-          <svg className="h-3.5 w-3.5 text-[var(--color-text-tertiary)] opacity-70 transition-opacity group-hover/tool:opacity-100" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">{expanded ? (<polyline points="18 15 12 9 6 15" />) : (<polyline points="6 9 12 15 18 9" />)}</svg>
+          <svg className="h-3.5 w-3.5 text-[var(--color-tool-text-muted)] opacity-70 transition-opacity group-hover/tool:opacity-100" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">{expanded ? (<polyline points="18 15 12 9 6 15" />) : (<polyline points="6 9 12 15 18 9" />)}</svg>
         )}
       </button>
 
@@ -261,18 +268,22 @@ function renderPreview(
   result?: { content: unknown; isError: boolean } | null,
   t?: (key: TranslationKey, params?: Record<string, string | number>) => string,
 ) {
-  const filePath = typeof obj.file_path === 'string' ? obj.file_path : 'file'
+  const filePath = getPreviewFilePath(obj) || 'file'
 
-  if ((toolName === 'Edit' || toolName === 'edit_file') && typeof obj.old_string === 'string' && typeof obj.new_string === 'string') {
-    return <DiffViewer filePath={filePath} oldString={obj.old_string} newString={obj.new_string} />
+  const oldString = getEditOldString(obj)
+  const newString = getEditNewString(obj)
+  if ((toolName === 'Edit' || toolName === 'edit_file') && oldString !== undefined && newString !== undefined) {
+    return <DiffViewer filePath={filePath} oldString={oldString} newString={newString} />
   }
 
-  if ((toolName === 'Write' || toolName === 'write_file') && typeof obj.content === 'string') {
-    return <DiffViewer filePath={filePath} oldString="" newString={obj.content} />
+  const writeContent = getWriteFileContent(obj)
+  if ((toolName === 'Write' || toolName === 'write_file') && writeContent !== undefined) {
+    return <DiffViewer filePath={filePath} oldString="" newString={writeContent} />
   }
 
-  if (toolName === 'apply_patch' && typeof obj.patch === 'string') {
-    return <CodeViewer code={obj.patch} language="diff" maxLines={36} />
+  const patch = getPatchInput(obj)
+  if (toolName === 'apply_patch' && patch !== undefined) {
+    return <CodeViewer code={patch} language="diff" maxLines={36} />
   }
 
   if ((toolName === 'Bash' || toolName === 'run_command') && typeof obj.command === 'string') {
@@ -350,10 +361,6 @@ function renderPreview(
           }`}>
             <div className="mb-2 flex items-center justify-between text-[10px] uppercase tracking-[0.18em] text-[var(--color-text-tertiary)]">
               <span>{result.isError ? t?.('tool.errorOutput') ?? 'Error Output' : t?.('tool.toolOutput') ?? 'Tool Output'}</span>
-              <CopyButton
-                text={text}
-                className="px-1 py-0.5 text-[10px] normal-case tracking-normal text-[var(--color-text-tertiary)] transition-colors hover:text-[var(--color-text-primary)]"
-              />
             </div>
             <CodeViewer code={text} language="plaintext" maxLines={18} />
           </div>
@@ -669,17 +676,21 @@ function getToolSummary(toolName: string, obj: Record<string, unknown>, t?: (key
       return t?.('tool.readFileContents') ?? 'Read file contents'
     case 'Write':
     case 'write_file':
-      return typeof obj.content === 'string'
-        ? (t?.('tool.linesCreated', { count: obj.content.split('\n').length }) ?? `${obj.content.split('\n').length} lines created`)
+      const writeContent = getWriteFileContent(obj)
+      return writeContent !== undefined
+        ? (t?.('tool.linesCreated', { count: writeContent.split('\n').length }) ?? `${writeContent.split('\n').length} lines created`)
         : (t?.('tool.createFile') ?? 'Create file')
     case 'Edit':
     case 'edit_file':
-      return typeof obj.old_string === 'string' && typeof obj.new_string === 'string'
-        ? changedLineSummary(obj.old_string, obj.new_string, t)
+      const oldString = getEditOldString(obj)
+      const newString = getEditNewString(obj)
+      return oldString !== undefined && newString !== undefined
+        ? changedLineSummary(oldString, newString, t)
         : (t?.('tool.updateFileContents') ?? 'Update file contents')
     case 'apply_patch':
-      return typeof obj.patch === 'string'
-        ? summarizePatchInput(obj.patch)
+      const patch = getPatchInput(obj)
+      return patch !== undefined
+        ? summarizePatchInput(patch)
         : (t?.('tool.updateFileContents') ?? 'Update file contents')
     case 'Glob':
     case 'list_files':

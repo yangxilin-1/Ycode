@@ -3,6 +3,7 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { ThinkingBlock } from './ThinkingBlock'
 import { ToolCallBlock } from './ToolCallBlock'
 import { PermissionDialog } from './PermissionDialog'
+import { StreamingIndicator } from './StreamingIndicator'
 import { useChatStore } from '../../stores/chatStore'
 import { useTabStore } from '../../stores/tabStore'
 
@@ -172,6 +173,60 @@ describe('chat blocks', () => {
 
     expect(container.textContent).toContain('example.ts')
     expect(container.textContent).toContain('const count = 2')
+  })
+
+  it('expands write file previews from aliased content fields', () => {
+    const { container } = render(
+      <ToolCallBlock
+        toolName="write_file"
+        input={{ path: 'src/Notes.vue', text: '<script setup>\nconst title = "Notes"\n</script>' }}
+        result={{ content: 'Wrote 47 bytes to src/Notes.vue.', isError: false }}
+      />,
+    )
+
+    expect(container.textContent).toContain('created a file')
+    expect(container.textContent).toContain('2 lines created')
+    expect(container.textContent).not.toContain('const title = "Notes"')
+
+    fireEvent.click(screen.getByRole('button'))
+
+    expect(container.textContent).toContain('src/Notes.vue')
+    expect(container.textContent).toContain('const title = "Notes"')
+  })
+
+  it('expands the active streaming write file input preview', () => {
+    useChatStore.setState({
+      sessions: {
+        'active-tab': {
+          messages: [],
+          chatState: 'tool_executing',
+          connectionState: 'connected',
+          streamingText: '',
+          streamingToolInput: '{"file_path":"src/Notes.vue","content":"<template>Notes</template>\\n<script setup>\\nconst title = \\"Notes\\"\\n</script>"}',
+          activeToolUseId: 'tool-write-1',
+          activeToolName: 'write_file',
+          activeThinkingId: null,
+          pendingPermission: null,
+          pendingComputerUsePermission: null,
+          tokenUsage: { input_tokens: 0, output_tokens: 0 },
+          elapsedSeconds: 7,
+          statusVerb: '',
+          slashCommands: [],
+          agentTaskNotifications: {},
+          elapsedTimer: null,
+        },
+      },
+    })
+
+    const { container } = render(<StreamingIndicator />)
+
+    expect(container.textContent).toContain('Calling write file')
+    expect(container.textContent).not.toContain('const title')
+
+    fireEvent.click(screen.getByRole('button'))
+
+    expect(container.textContent).toContain('src/Notes.vue')
+    expect(container.textContent).toContain('const title = "Notes"')
   })
 
   it('shows a rollback action for successful audited apply_patch results', () => {

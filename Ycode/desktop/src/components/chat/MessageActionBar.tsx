@@ -18,9 +18,7 @@ export function MessageActionBar({
       <CopyButton
         text={copyText!}
         label={copyLabel}
-        displayLabel="Copy"
-        displayCopiedLabel="Copied"
-        className="inline-flex min-h-7 items-center rounded-full border border-[var(--color-border)] bg-[var(--color-surface)] px-3 text-[11px] font-medium text-[var(--color-text-tertiary)] transition-colors hover:border-[var(--color-brand)]/40 hover:text-[var(--color-brand)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand)]/30"
+        className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text-tertiary)] transition-colors hover:border-[var(--color-brand)]/40 hover:text-[var(--color-brand)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand)]/30"
       />
     </div>
   )

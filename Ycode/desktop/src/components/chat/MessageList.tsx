@@ -14,6 +14,7 @@ import { PermissionDialog } from './PermissionDialog'
 import { AskUserQuestion } from './AskUserQuestion'
 import { StreamingIndicator } from './StreamingIndicator'
 import { InlineTaskSummary } from './InlineTaskSummary'
+import { sanitizeAssistantText } from './sanitizeAssistantText'
 import type { AgentTaskNotification, UIMessage } from '../../types/chat'
 
 type ToolCall = Extract<UIMessage, { type: 'tool_use' }>
@@ -154,27 +155,6 @@ function isProcessRenderItem(item: RenderItem): boolean {
     (item.kind === 'message' && item.message.type === 'thinking')
 }
 
-function isProcessPreludeItem(item: RenderItem, nextItem: RenderItem | undefined): boolean {
-  if (!nextItem || !isProcessRenderItem(nextItem)) return false
-  if (item.kind !== 'message' || item.message.type !== 'assistant_text') return false
-  return isCompactProcessPrelude(item.message.content)
-}
-
-function isCompactProcessPrelude(content: string): boolean {
-  const text = content.trim()
-  if (!text || text.length > 320) return false
-
-  const meaningfulLines = text
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean)
-
-  if (meaningfulLines.length > 3) return false
-  if (/```|!\[|^\s{0,3}#{1,6}\s/m.test(text)) return false
-  if (/^\s{0,3}([-*+]|\d+\.)\s+/m.test(text)) return false
-  return true
-}
-
 function shouldCollapseProcessGroup(nextItem: RenderItem | undefined, chatState: string): boolean {
   if (chatState !== 'idle') return false
   if (!nextItem) return true
@@ -185,6 +165,16 @@ function shouldCollapseProcessGroup(nextItem: RenderItem | undefined, chatState:
     nextItem.message.type === 'task_summary' ||
     nextItem.message.type === 'system'
   )
+}
+
+function hasLaterProcessBeforeNextUser(renderItems: RenderItem[], startIndex: number): boolean {
+  for (let index = startIndex; index < renderItems.length; index += 1) {
+    const item = renderItems[index]
+    if (!item) continue
+    if (item.kind === 'message' && item.message.type === 'user_text') return false
+    if (isProcessRenderItem(item)) return true
+  }
+  return false
 }
 
 function buildDisplayItems(
@@ -229,7 +219,6 @@ function buildDisplayItems(
 
   for (let index = 0; index < renderItems.length; index += 1) {
     const item = renderItems[index]!
-    const nextItem = renderItems[index + 1]
 
     if (item.kind === 'message' && item.message.type === 'user_text') {
       flushProcessItems(item)
@@ -239,7 +228,11 @@ function buildDisplayItems(
       continue
     }
 
-    if (isProcessPreludeItem(item, nextItem)) {
+    if (
+      item.kind === 'message' &&
+      item.message.type === 'assistant_text' &&
+      hasLaterProcessBeforeNextUser(renderItems, index + 1)
+    ) {
       processItems.push(item)
       continue
     }
@@ -895,11 +888,14 @@ export const MessageBlock = memo(function MessageBlock({
 })
 
 function ProcessNote({ content }: { content: string }) {
+  const displayContent = sanitizeAssistantText(content)
+  if (!displayContent) return null
+
   return (
     <div className="flex min-h-7 w-full items-start gap-2 rounded-md px-2 py-1.5 text-left text-[12px] text-[var(--color-text-tertiary)]">
       <span className="mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--color-text-tertiary)]/55" />
       <div className="min-w-0 flex-1 whitespace-pre-wrap break-words leading-5">
-        {content.trim()}
+        {displayContent}
       </div>
     </div>
   )

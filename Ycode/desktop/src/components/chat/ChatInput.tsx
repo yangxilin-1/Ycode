@@ -79,6 +79,8 @@ export function ChatInput({ variant = 'default', mode }: ChatInputProps) {
   const isWorkspaceMissing = activeSession?.mode !== 'chat' && activeSession?.workDirExists === false
   const canSubmit = !isWorkspaceMissing && (input.trim().length > 0 || (canUseAttachments && attachments.length > 0))
   const isHeroComposer = variant === 'hero' && !isMemberSession
+  const isStopButton = !isMemberSession && isActive
+  const canSendNow = !isStopButton && canSubmit
 
   useEffect(() => {
     textareaRef.current?.focus()
@@ -629,19 +631,25 @@ export function ChatInput({ variant = 'default', mode }: ChatInputProps) {
             <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
               {!isMemberSession && <ModelSelector />}
               <button
-                onClick={!isMemberSession && isActive ? () => stopGeneration(activeTabId!) : handleSubmit}
-                disabled={!isMemberSession && isActive ? false : !canSubmit}
-                title={!isMemberSession && isActive ? t('chat.stopTitle') : undefined}
-                aria-label={!isMemberSession && isActive ? t('common.stop') : (isMemberSession || isChatSession) ? t('common.send') : t('common.run')}
-                className={`flex h-8 w-8 items-center justify-center rounded-lg transition-all hover:brightness-105 disabled:opacity-30 ${
-                  !isMemberSession && isActive
-                    ? 'bg-[var(--color-error-container)] text-[var(--color-on-error-container)]'
-                    : 'bg-[image:var(--gradient-btn-primary)] text-[var(--color-btn-primary-fg)] shadow-[var(--shadow-button-primary)]'
+                onClick={isStopButton ? () => stopGeneration(activeTabId!) : handleSubmit}
+                disabled={isStopButton ? false : !canSubmit}
+                title={isStopButton ? t('chat.stopTitle') : undefined}
+                aria-label={isStopButton ? t('common.stop') : (isMemberSession || isChatSession) ? t('common.send') : t('common.run')}
+                className={`inline-flex h-8 w-8 items-center justify-center rounded-xl transition-all ${
+                  isStopButton
+                    ? 'rounded-xl border border-[var(--color-error)]/35 bg-[var(--color-error-container)]/20 text-[var(--color-error)] shadow-[inset_0_1px_0_rgba(255,255,255,0.05)] hover:border-[var(--color-error)]/65 hover:bg-[var(--color-error-container)]/34 hover:text-[var(--color-on-error-container)]'
+                    : canSendNow
+                      ? 'bg-[image:var(--gradient-btn-primary)] text-[var(--color-btn-primary-fg)] shadow-[var(--shadow-button-primary)] hover:brightness-105'
+                      : 'border border-[var(--color-border)]/55 bg-[var(--color-surface-container-high)]/45 text-[var(--color-text-tertiary)] opacity-65'
                 }`}
               >
-                <span className="material-symbols-outlined text-[15px] font-light">
-                  {!isMemberSession && isActive ? 'stop' : 'arrow_upward'}
-                </span>
+                {isStopButton ? (
+                  <span className="h-2.5 w-2.5 rounded-[3px] bg-current" aria-hidden="true" />
+                ) : (
+                  <span className="material-symbols-outlined text-[15px] font-light" aria-hidden="true">
+                    arrow_upward
+                  </span>
+                )}
               </button>
             </div>
           </div>
