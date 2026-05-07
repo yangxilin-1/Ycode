@@ -19,6 +19,7 @@ import { handleComputerUseApi } from './api/computer-use.js'
 import { handleYcodeOAuthApi } from './api/ycode-oauth.js'
 import { handleMcpApi } from './api/mcp.js'
 import { handleMemoryApi } from './api/memory.js'
+import { handleDocumentsApi } from './api/documents.js'
 
 export async function handleApiRequest(req: Request, url: URL): Promise<Response> {
   const path = url.pathname
@@ -86,6 +87,9 @@ export async function handleApiRequest(req: Request, url: URL): Promise<Response
 
     case 'memory':
       return handleMemoryApi(req, url, segments)
+
+    case 'documents':
+      return handleDocumentsApi(req, url, segments)
 
     case 'filesystem':
       return handleFilesystemRoute(url.pathname, url)

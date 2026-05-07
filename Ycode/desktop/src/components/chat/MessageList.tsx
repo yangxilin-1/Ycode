@@ -2,8 +2,10 @@ import { useRef, useEffect, useMemo, useState, memo, type CSSProperties, type Re
 import { RotateCcw } from 'lucide-react'
 import { useChatStore } from '../../stores/chatStore'
 import { useTabStore } from '../../stores/tabStore'
+import { useUIStore } from '../../stores/uiStore'
 import { useTranslation } from '../../i18n'
 import type { TranslationKey } from '../../i18n/locales/en'
+import { sessionsApi, type SessionRewindResponse } from '../../api/sessions'
 import { UserMessage } from './UserMessage'
 import { AssistantMessage } from './AssistantMessage'
 import { ThinkingBlock } from './ThinkingBlock'
@@ -15,10 +17,14 @@ import { AskUserQuestion } from './AskUserQuestion'
 import { StreamingIndicator } from './StreamingIndicator'
 import { InlineTaskSummary } from './InlineTaskSummary'
 import { sanitizeAssistantText } from './sanitizeAssistantText'
-import type { AgentTaskNotification, UIMessage } from '../../types/chat'
+import { DocumentArtifactCard } from './DocumentArtifactCard'
+import { Modal } from '../shared/Modal'
+import { Button } from '../shared/Button'
+import type { AgentTaskNotification, DocumentArtifactMetadata, UIMessage } from '../../types/chat'
 
 type ToolCall = Extract<UIMessage, { type: 'tool_use' }>
 type ToolResult = Extract<UIMessage, { type: 'tool_result' }>
+type UserTextMessage = Extract<UIMessage, { type: 'user_text' }>
 
 type TurnFileChange = {
   id: string
@@ -33,12 +39,13 @@ type TurnFileChange = {
 
 type RenderItem =
   | { kind: 'tool_group'; toolCalls: ToolCall[]; id: string }
-  | { kind: 'message'; message: UIMessage }
+  | { kind: 'message'; message: UIMessage; hideDocumentArtifactHints?: boolean }
 
 type DisplayItem =
   | RenderItem
   | { kind: 'process_group'; id: string; items: RenderItem[] }
   | { kind: 'change_summary'; id: string; changes: TurnFileChange[] }
+  | { kind: 'document_artifact'; id: string; document: DocumentArtifactMetadata }
 
 type DiffLineType = 'add' | 'remove' | 'meta' | 'normal'
 
@@ -177,7 +184,7 @@ function hasLaterProcessBeforeNextUser(renderItems: RenderItem[], startIndex: nu
   return false
 }
 
-function buildDisplayItems(
+export function buildDisplayItems(
   renderItems: RenderItem[],
   chatState: string,
   resultMap: Map<string, ToolResult>,
@@ -185,6 +192,8 @@ function buildDisplayItems(
   const displayItems: DisplayItem[] = []
   let processItems: RenderItem[] = []
   let turnChanges: TurnFileChange[] = []
+  let turnDocuments: DocumentArtifactMetadata[] = []
+  let turnDisplayStartIndex = 0
 
   const flushProcessItems = (nextItem?: RenderItem) => {
     if (processItems.length === 0) return
@@ -217,14 +226,42 @@ function buildDisplayItems(
     turnChanges = []
   }
 
+  const markCurrentTurnAssistantTextWithDocumentArtifacts = () => {
+    for (const displayItem of displayItems.slice(turnDisplayStartIndex)) {
+      if (
+        displayItem.kind === 'message' &&
+        displayItem.message.type === 'assistant_text'
+      ) {
+        displayItem.hideDocumentArtifactHints = true
+      }
+    }
+  }
+
+  const flushTurnDocuments = () => {
+    if (turnDocuments.length === 0) return
+    if (chatState !== 'idle') return
+    markCurrentTurnAssistantTextWithDocumentArtifacts()
+    for (const document of turnDocuments) {
+      displayItems.push({
+        kind: 'document_artifact',
+        id: `document-${document.id}`,
+        document,
+      })
+    }
+    turnDocuments = []
+  }
+
   for (let index = 0; index < renderItems.length; index += 1) {
     const item = renderItems[index]!
 
     if (item.kind === 'message' && item.message.type === 'user_text') {
       flushProcessItems(item)
       flushTurnChanges(item.message.id)
+      flushTurnDocuments()
       displayItems.push(item)
       turnChanges = []
+      turnDocuments = []
+      turnDisplayStartIndex = displayItems.length
       continue
     }
 
@@ -240,6 +277,7 @@ function buildDisplayItems(
     if (isProcessRenderItem(item)) {
       if (item.kind === 'tool_group') {
         turnChanges.push(...collectTurnFileChanges(item.toolCalls, resultMap))
+        turnDocuments.push(...collectTurnDocuments(item.toolCalls, resultMap))
       }
       processItems.push(item)
       continue
@@ -252,13 +290,17 @@ function buildDisplayItems(
   flushProcessItems()
   if (chatState === 'idle') {
     flushTurnChanges('tail')
+    flushTurnDocuments()
   }
   return displayItems
 }
 
 export function MessageList() {
+  const t = useTranslation()
   const activeTabId = useTabStore((s) => s.activeTabId)
   const sessionState = useChatStore((s) => activeTabId ? s.sessions[activeTabId] : undefined)
+  const loadHistory = useChatStore((s) => s.loadHistory)
+  const addToast = useUIStore((s) => s.addToast)
   const messages = sessionState?.messages ?? []
   const chatState = sessionState?.chatState ?? 'idle'
   const streamingText = sessionState?.streamingText ?? ''
@@ -267,6 +309,14 @@ export function MessageList() {
   const bottomRef = useRef<HTMLDivElement>(null)
   const previousMessageCountRef = useRef(messages.length)
   const showActivityIndicator = chatState !== 'idle'
+  const [rewindTarget, setRewindTarget] = useState<{
+    message: Extract<UIMessage, { type: 'user_text' }>
+    userMessageIndex: number
+  } | null>(null)
+  const [rewindPreview, setRewindPreview] = useState<SessionRewindResponse | null>(null)
+  const [rewindError, setRewindError] = useState<string | null>(null)
+  const [isLoadingRewindPreview, setIsLoadingRewindPreview] = useState(false)
+  const [isExecutingRewind, setIsExecutingRewind] = useState(false)
 
   useEffect(() => {
     const messageCountChanged = previousMessageCountRef.current !== messages.length
@@ -285,6 +335,77 @@ export function MessageList() {
     () => buildDisplayItems(renderItems, chatState, toolResultMap),
     [chatState, renderItems, toolResultMap],
   )
+  const rewindableUserIndexes = useMemo(() => {
+    const indexes = new Map<string, number>()
+    let index = 0
+    for (const message of messages) {
+      if (message.type === 'user_text' && !message.pending) {
+        indexes.set(message.id, index)
+        index++
+      }
+    }
+    return indexes
+  }, [messages])
+
+  useEffect(() => {
+    if (!activeTabId || !rewindTarget) return
+    let cancelled = false
+    setRewindPreview(null)
+    setRewindError(null)
+    setIsLoadingRewindPreview(true)
+
+    sessionsApi.rewind(activeTabId, {
+      targetUserMessageId: rewindTarget.message.id,
+      userMessageIndex: rewindTarget.userMessageIndex,
+      expectedContent: rewindTarget.message.content,
+      dryRun: true,
+    }).then((result) => {
+      if (!cancelled) setRewindPreview(result)
+    }).catch((error) => {
+      if (!cancelled) setRewindError(getErrorMessage(error))
+    }).finally(() => {
+      if (!cancelled) setIsLoadingRewindPreview(false)
+    })
+
+    return () => {
+      cancelled = true
+    }
+  }, [activeTabId, rewindTarget])
+
+  const closeRewindModal = () => {
+    if (isExecutingRewind) return
+    setRewindTarget(null)
+    setRewindPreview(null)
+    setRewindError(null)
+  }
+
+  const executeRewind = async () => {
+    if (!activeTabId || !rewindTarget || isExecutingRewind) return
+    setIsExecutingRewind(true)
+    setRewindError(null)
+    try {
+      const result = await sessionsApi.rewind(activeTabId, {
+        targetUserMessageId: rewindTarget.message.id,
+        userMessageIndex: rewindTarget.userMessageIndex,
+        expectedContent: rewindTarget.message.content,
+      })
+      await loadHistory(activeTabId, { force: true })
+      addToast({
+        type: 'success',
+        message: result.code.available
+          ? t('chat.rewindSuccessWithCode', { count: result.conversation.messagesRemoved })
+          : t('chat.rewindSuccessConversationOnly', { count: result.conversation.messagesRemoved }),
+      })
+      setRewindTarget(null)
+      setRewindPreview(null)
+    } catch (error) {
+      const message = getErrorMessage(error)
+      setRewindError(message)
+      addToast({ type: 'error', message })
+    } finally {
+      setIsExecutingRewind(false)
+    }
+  }
 
   const renderConversationItem = (
     item: RenderItem,
@@ -309,6 +430,9 @@ export function MessageList() {
     }
 
     const msg = item.message
+    const rewindableUserIndex = msg.type === 'user_text' && chatState === 'idle'
+      ? rewindableUserIndexes.get(msg.id)
+      : undefined
     return (
       <MessageBlock
         key={keyOverride ?? msg.id}
@@ -316,6 +440,11 @@ export function MessageList() {
         activeThinkingId={activeThinkingId}
         agentTaskNotifications={agentTaskNotifications}
         compact={options?.compact}
+        hideDocumentArtifactHints={item.hideDocumentArtifactHints}
+        rewindableUserIndex={rewindableUserIndex}
+        onRequestRewind={(message, userMessageIndex) => {
+          setRewindTarget({ message, userMessageIndex })
+        }}
         toolResult={
           msg.type === 'tool_use'
             ? (() => {
@@ -329,46 +458,93 @@ export function MessageList() {
   }
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto px-6 py-6">
-      <div className="mx-auto max-w-[860px]">
-        {displayItems.map((item) => {
-          if (item.kind === 'process_group') {
-            return (
-              <ProcessGroup
-                key={item.id}
-                items={item.items}
-                resultMap={toolResultMap}
-              >
-                {item.items.map((processItem, index) =>
-                  renderConversationItem(processItem, `${item.id}-${index}`, { compact: true }),
-                )}
-              </ProcessGroup>
-            )
-          }
+    <>
+      <div className="min-h-0 flex-1 overflow-y-auto px-6 py-6">
+        <div className="mx-auto max-w-[860px]">
+          {displayItems.map((item) => {
+            if (item.kind === 'process_group') {
+              return (
+                <ProcessGroup
+                  key={item.id}
+                  items={item.items}
+                  resultMap={toolResultMap}
+                >
+                  {item.items.map((processItem, index) =>
+                    renderConversationItem(processItem, `${item.id}-${index}`, { compact: true }),
+                  )}
+                </ProcessGroup>
+              )
+            }
 
-          if (item.kind === 'change_summary') {
-            return (
-              <ChangeSummaryCard
-                key={item.id}
-                changes={item.changes}
-              />
-            )
-          }
+            if (item.kind === 'change_summary') {
+              return (
+                <ChangeSummaryCard
+                  key={item.id}
+                  changes={item.changes}
+                />
+              )
+            }
 
-          return renderConversationItem(item)
-        })}
+            if (item.kind === 'document_artifact') {
+              return (
+                <DocumentArtifactCard
+                  key={item.id}
+                  document={item.document}
+                  artifact
+                />
+              )
+            }
 
-        {showActivityIndicator && (
-          <StreamingIndicator />
-        )}
+            return renderConversationItem(item)
+          })}
 
-        {streamingText && (
-          <AssistantMessage content={streamingText} isStreaming={chatState === 'streaming'} />
-        )}
+          {showActivityIndicator && (
+            <StreamingIndicator />
+          )}
 
-        <div ref={bottomRef} />
+          {streamingText && (
+            <AssistantMessage content={streamingText} isStreaming={chatState === 'streaming'} />
+          )}
+
+          <div ref={bottomRef} />
+        </div>
       </div>
-    </div>
+      <Modal
+        open={Boolean(rewindTarget)}
+        onClose={closeRewindModal}
+        title={t('chat.rewindModalTitle')}
+        width={540}
+        footer={(
+          <>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={closeRewindModal}
+              disabled={isExecutingRewind}
+            >
+              {t('common.cancel')}
+            </Button>
+            <Button
+              type="button"
+              variant="danger"
+              onClick={executeRewind}
+              loading={isExecutingRewind}
+              disabled={isLoadingRewindPreview || Boolean(rewindError)}
+              icon={<RotateCcw className="h-4 w-4" aria-hidden="true" />}
+            >
+              {t('chat.rewindConfirm')}
+            </Button>
+          </>
+        )}
+      >
+        <RewindPreviewPanel
+          targetMessage={rewindTarget?.message ?? null}
+          preview={rewindPreview}
+          error={rewindError}
+          isLoading={isLoadingRewindPreview}
+        />
+      </Modal>
+    </>
   )
 }
 
@@ -511,6 +687,23 @@ function collectTurnFileChanges(
     }
   }
   return mergeTurnFileChanges(changes)
+}
+
+function collectTurnDocuments(
+  toolCalls: ToolCall[],
+  resultMap: Map<string, ToolResult>,
+): DocumentArtifactMetadata[] {
+  const documents: DocumentArtifactMetadata[] = []
+  const seen = new Set<string>()
+  for (const toolCall of toolCalls) {
+    if (toolCall.toolName !== 'write_document') continue
+    const result = resultMap.get(toolCall.toolUseId)
+    const document = result && !result.isError ? result.metadata?.document : null
+    if (!document || seen.has(document.id)) continue
+    seen.add(document.id)
+    documents.push(document)
+  }
+  return documents
 }
 
 function isWriteTool(toolName: string): boolean {
@@ -779,29 +972,156 @@ function getToolTarget(input: Record<string, unknown>): string {
   return path.split(/[\\/]/).filter(Boolean).pop() || path
 }
 
+function RewindPreviewPanel({
+  targetMessage,
+  preview,
+  error,
+  isLoading,
+}: {
+  targetMessage: UserTextMessage | null
+  preview: SessionRewindResponse | null
+  error: string | null
+  isLoading: boolean
+}) {
+  const t = useTranslation()
+  const targetContent = targetMessage?.content.trim()
+  const files = preview?.code.filesChanged ?? []
+  const visibleFiles = files.slice(0, 5)
+  const hiddenFileCount = Math.max(0, files.length - visibleFiles.length)
+
+  return (
+    <div className="space-y-4">
+      <div className="rounded-lg border border-[var(--color-border)]/55 bg-[var(--color-surface-container-lowest)] px-4 py-3">
+        <div className="mb-2 text-[12px] font-medium text-[var(--color-text-tertiary)]">
+          {t('chat.rewindPromptLabel')}
+        </div>
+        <div className="max-h-28 overflow-auto whitespace-pre-wrap break-words text-[13px] leading-5 text-[var(--color-text-primary)]">
+          {targetContent || t('chat.rewindAttachmentOnly')}
+        </div>
+      </div>
+
+      {isLoading && (
+        <div className="rounded-lg border border-[var(--color-border)]/50 bg-[var(--color-surface-container-low)] px-4 py-4 text-sm text-[var(--color-text-secondary)]">
+          {t('chat.rewindLoading')}
+        </div>
+      )}
+
+      {error && (
+        <div className="rounded-lg border border-[var(--color-error)]/25 bg-[var(--color-error-container)]/28 px-4 py-3 text-sm leading-5 text-[var(--color-error)]">
+          {error}
+        </div>
+      )}
+
+      {preview && !isLoading && !error && (
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="rounded-lg border border-[var(--color-border)]/55 bg-[var(--color-surface-container-lowest)] px-4 py-3">
+            <div className="mb-1 text-[13px] font-semibold text-[var(--color-text-primary)]">
+              {t('chat.rewindConversationCardTitle')}
+            </div>
+            <div className="text-[12px] leading-5 text-[var(--color-text-secondary)]">
+              {t('chat.rewindConversationCardBody', {
+                count: preview.conversation.messagesRemoved,
+              })}
+            </div>
+          </div>
+
+          <div className="rounded-lg border border-[var(--color-border)]/55 bg-[var(--color-surface-container-lowest)] px-4 py-3">
+            <div className="mb-1 text-[13px] font-semibold text-[var(--color-text-primary)]">
+              {t('chat.rewindCodeCardTitle')}
+            </div>
+            {preview.code.available ? (
+              <div className="space-y-1 text-[12px] leading-5 text-[var(--color-text-secondary)]">
+                <div>{t('chat.rewindCodeFiles', { count: files.length })}</div>
+                <div className="flex flex-wrap gap-x-3 gap-y-1">
+                  <span className="text-[var(--color-diff-added-text)]">
+                    {t('chat.rewindCodeInsertions', { count: preview.code.insertions })}
+                  </span>
+                  <span className="text-[var(--color-diff-removed-text)]">
+                    {t('chat.rewindCodeDeletions', { count: preview.code.deletions })}
+                  </span>
+                </div>
+              </div>
+            ) : (
+              <div className="text-[12px] leading-5 text-[var(--color-text-secondary)]">
+                {preview.code.reason || t('chat.rewindCodeUnavailable')}
+              </div>
+            )}
+          </div>
+
+          {files.length > 0 && (
+            <div className="sm:col-span-2 rounded-lg border border-[var(--color-border)]/55 bg-[var(--color-surface-container-lowest)] px-4 py-3">
+              <div className="mb-2 text-[12px] font-medium text-[var(--color-text-tertiary)]">
+                {t('chat.rewindFilesLabel')}
+              </div>
+              <div className="space-y-1.5">
+                {visibleFiles.map((file) => (
+                  <div
+                    key={file}
+                    className="truncate font-[var(--font-mono)] text-[12px] text-[var(--color-text-secondary)]"
+                    title={file}
+                  >
+                    {file}
+                  </div>
+                ))}
+                {hiddenFileCount > 0 && (
+                  <div className="text-[12px] text-[var(--color-text-tertiary)]">
+                    {t('chat.rewindFilesMore', { count: hiddenFileCount })}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
 export const MessageBlock = memo(function MessageBlock({
   message,
   activeThinkingId,
   agentTaskNotifications,
   toolResult,
   compact = false,
+  hideDocumentArtifactHints = false,
+  rewindableUserIndex,
+  onRequestRewind,
 }: {
   message: UIMessage
   activeThinkingId: string | null
   agentTaskNotifications: Record<string, AgentTaskNotification>
   toolResult?: { content: unknown; isError: boolean; metadata?: ToolResult['metadata'] } | null
   compact?: boolean
+  hideDocumentArtifactHints?: boolean
+  rewindableUserIndex?: number
+  onRequestRewind?: (message: UserTextMessage, userMessageIndex: number) => void
 }) {
   const t = useTranslation()
 
   switch (message.type) {
     case 'user_text':
-      return <UserMessage content={message.content} attachments={message.attachments} />
+      return (
+        <UserMessage
+          content={message.content}
+          attachments={message.attachments}
+          onRewind={
+            !compact && typeof rewindableUserIndex === 'number' && onRequestRewind
+              ? () => onRequestRewind(message, rewindableUserIndex)
+              : undefined
+          }
+          rewindLabel={t('chat.rewindAction')}
+        />
+      )
     case 'assistant_text':
       if (compact) {
         return <ProcessNote content={message.content} />
       }
-      return <AssistantMessage content={message.content} />
+      return (
+        <AssistantMessage
+          content={message.content}
+          hideDocumentArtifactHints={hideDocumentArtifactHints}
+        />
+      )
     case 'thinking':
       return <ThinkingBlock content={message.content} isActive={message.id === activeThinkingId} compact={compact} />
     case 'tool_use':
@@ -849,11 +1169,14 @@ export const MessageBlock = memo(function MessageBlock({
       const errorKey = normalizedCode ? `error.${normalizedCode}` as TranslationKey : null
       const errorText = errorKey ? t(errorKey) : null
       const displayMessage = (errorText && errorText !== errorKey) ? errorText : message.message
-      const showRawDetail = shouldShowRawErrorDetail(
-        normalizedCode,
-        message.message,
-        displayMessage,
-      )
+      const rawDetail = message.detail ?? message.message
+      const showRawDetail = message.detail
+        ? rawDetail.trim() !== '' && rawDetail.trim() !== displayMessage
+        : shouldShowRawErrorDetail(
+            normalizedCode,
+            rawDetail,
+            displayMessage,
+          )
       return (
         <div
           role="alert"
@@ -869,7 +1192,7 @@ export const MessageBlock = memo(function MessageBlock({
             <div className="font-semibold leading-6">{displayMessage}</div>
             {showRawDetail && (
               <div className="mt-1 whitespace-pre-wrap break-words text-xs leading-5 text-[var(--color-on-error-container)]/85">
-                {message.message}
+                {rawDetail}
               </div>
             )}
           </div>
@@ -1288,7 +1611,8 @@ function shouldShowRawErrorDetail(
   if (!trimmed || trimmed === displayMessage) return false
 
   if (normalizedCode && PROVIDER_ERROR_CODES.has(normalizedCode)) {
-    return false
+    return normalizedCode === 'PROVIDER_REQUEST_FAILED' ||
+      normalizedCode === 'API_TIMEOUT'
   }
 
   if (looksLikeProviderPayload(trimmed)) {
@@ -1305,4 +1629,8 @@ function looksLikeProviderPayload(message: string): boolean {
     message.includes('上游 API 调用失败') ||
     message.includes('流式 API 请求失败')
   )
+}
+
+function getErrorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
 }

@@ -5,6 +5,25 @@ type SessionsResponse = { sessions: SessionListItem[]; total: number }
 type MessagesResponse = { messages: MessageEntry[] }
 type CreateSessionResponse = { sessionId: string }
 
+export type SessionRewindResponse = {
+  target: {
+    targetUserMessageId: string
+    userMessageIndex: number
+    userMessageCount: number
+  }
+  conversation: {
+    messagesRemoved: number
+    removedMessageIds?: string[]
+  }
+  code: {
+    available: boolean
+    reason?: string
+    filesChanged: string[]
+    insertions: number
+    deletions: number
+  }
+}
+
 export type RecentProject = {
   projectPath: string
   realPath: string
@@ -56,5 +75,14 @@ export const sessionsApi = {
 
   getSlashCommands(sessionId: string) {
     return api.get<{ commands: Array<{ name: string; description: string }> }>(`/api/sessions/${sessionId}/slash-commands`)
+  },
+
+  rewind(sessionId: string, body: {
+    targetUserMessageId?: string
+    userMessageIndex?: number
+    expectedContent?: string
+    dryRun?: boolean
+  }) {
+    return api.post<SessionRewindResponse>(`/api/sessions/${sessionId}/rewind`, body)
   },
 }

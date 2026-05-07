@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import type { ThemeMode } from '../types/settings'
+import type { DocumentArtifactMetadata } from '../types/chat'
 
 const THEME_STORAGE_KEY = 'ycode-theme'
 
@@ -49,6 +50,8 @@ type UIStore = {
   activeWorkspacePanel: WorkspacePanel | null
   activeWorkspacePanels: WorkspacePanel[]
   terminalOpen: boolean
+  activeDocumentPreview: DocumentArtifactMetadata | null
+  workspacePanelWidth: number
   activeSettingsTab: SettingsTab
   pendingSettingsTab: SettingsTab | null
   activeModal: string | null
@@ -65,6 +68,9 @@ type UIStore = {
   setWorkspacePanel: (panel: WorkspacePanel | null) => void
   toggleTerminal: () => void
   setTerminalOpen: (open: boolean) => void
+  setDocumentPreview: (document: DocumentArtifactMetadata | null) => void
+  clearDocumentPreview: () => void
+  setWorkspacePanelWidth: (width: number) => void
   setActiveSettingsTab: (tab: SettingsTab) => void
   setPendingSettingsTab: (tab: SettingsTab | null) => void
   openModal: (id: string) => void
@@ -82,6 +88,8 @@ export const useUIStore = create<UIStore>((set) => ({
   activeWorkspacePanel: null,
   activeWorkspacePanels: [],
   terminalOpen: false,
+  activeDocumentPreview: null,
+  workspacePanelWidth: 520,
   activeSettingsTab: 'general',
   pendingSettingsTab: null,
   activeModal: null,
@@ -140,6 +148,9 @@ export const useUIStore = create<UIStore>((set) => ({
   }),
   toggleTerminal: () => set((s) => ({ terminalOpen: !s.terminalOpen })),
   setTerminalOpen: (open) => set({ terminalOpen: open }),
+  setDocumentPreview: (document) => set({ activeDocumentPreview: document }),
+  clearDocumentPreview: () => set({ activeDocumentPreview: null }),
+  setWorkspacePanelWidth: (width) => set({ workspacePanelWidth: Math.max(360, Math.min(920, Math.round(width))) }),
   setActiveSettingsTab: (tab) => set({ activeSettingsTab: tab }),
   setPendingSettingsTab: (tab) => set(tab ? { pendingSettingsTab: tab, activeSettingsTab: tab } : { pendingSettingsTab: null }),
   openModal: (id) => set({ activeModal: id }),

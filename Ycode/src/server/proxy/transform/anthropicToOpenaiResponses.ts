@@ -10,8 +10,8 @@ import type {
   AnthropicMessage,
   OpenAIResponsesRequest,
   OpenAIResponsesInputItem,
-  OpenAITool,
-  OpenAIChatContentPart,
+  OpenAIResponsesTool,
+  OpenAIResponsesContentPart,
 } from './types.js'
 
 /**
@@ -51,13 +51,11 @@ export function anthropicToOpenaiResponses(body: AnthropicRequest): OpenAIRespon
   if (body.tools && body.tools.length > 0) {
     result.tools = body.tools
       .filter((t) => t.name !== 'BatchTool')
-      .map((t): OpenAITool => ({
+      .map((t): OpenAIResponsesTool => ({
         type: 'function',
-        function: {
-          name: t.name,
-          description: t.description,
-          parameters: t.input_schema,
-        },
+        name: t.name,
+        description: t.description,
+        parameters: t.input_schema,
       }))
   }
 
@@ -88,35 +86,30 @@ function convertMessageToInputItems(msg: AnthropicMessage, output: OpenAIRespons
 
   // Simple string content
   if (typeof content === 'string') {
-    output.push({ type: 'message', role: msg.role, content })
+    output.push({ type: 'message', role: msg.role, content: textContentParts(msg.role, content), status: 'completed' })
     return
   }
 
   if (!Array.isArray(content) || content.length === 0) {
-    output.push({ type: 'message', role: msg.role, content: '' })
+    output.push({ type: 'message', role: msg.role, content: textContentParts(msg.role, ''), status: 'completed' })
     return
   }
 
   // Collect text/image parts and handle tool blocks separately
-  const contentParts: (string | OpenAIChatContentPart)[] = []
+  const contentParts: OpenAIResponsesContentPart[] = []
 
   for (const block of content) {
     if (block.type === 'text') {
-      contentParts.push(block.text)
+      contentParts.push({ type: textPartType(msg.role), text: block.text })
     } else if (block.type === 'image') {
       contentParts.push({
-        type: 'image_url',
-        image_url: { url: `data:${block.source.media_type};base64,${block.source.data}` },
+        type: 'input_image',
+        image_url: `data:${block.source.media_type};base64,${block.source.data}`,
       })
     } else if (block.type === 'tool_use') {
       // Flush any accumulated content first
       if (contentParts.length > 0) {
-        const flatContent = contentParts.length === 1 && typeof contentParts[0] === 'string'
-          ? contentParts[0]
-          : contentParts.map((p) => typeof p === 'string' ? p : '').join('')
-        if (flatContent) {
-          output.push({ type: 'message', role: msg.role, content: flatContent })
-        }
+        output.push({ type: 'message', role: msg.role, content: [...contentParts], status: 'completed' })
         contentParts.length = 0
       }
       // Lift to function_call item
@@ -125,6 +118,7 @@ function convertMessageToInputItems(msg: AnthropicMessage, output: OpenAIRespons
         call_id: block.id,
         name: block.name,
         arguments: typeof block.input === 'string' ? block.input : JSON.stringify(block.input),
+        status: 'completed',
       })
     } else if (block.type === 'tool_result') {
       // Lift to function_call_output item
@@ -133,15 +127,17 @@ function convertMessageToInputItems(msg: AnthropicMessage, output: OpenAIRespons
         type: 'function_call_output',
         call_id: block.tool_use_id,
         output: result.text || (result.images.length > 0 ? '[tool returned image content]' : ''),
+        status: 'completed',
       })
       if (result.images.length > 0) {
         output.push({
           type: 'message',
           role: 'user',
           content: [
-            { type: 'text', text: `Image output from tool ${block.tool_use_id}:` },
+            { type: 'input_text', text: `Image output from tool ${block.tool_use_id}:` },
             ...result.images,
           ],
+          status: 'completed',
         })
       }
     }
@@ -150,30 +146,34 @@ function convertMessageToInputItems(msg: AnthropicMessage, output: OpenAIRespons
 
   // Flush remaining content
   if (contentParts.length > 0) {
-    const flatContent = contentParts.length === 1 && typeof contentParts[0] === 'string'
-      ? contentParts[0]
-      : contentParts.map((p) => typeof p === 'string' ? p : '').join('')
-    if (flatContent) {
-      output.push({ type: 'message', role: msg.role, content: flatContent })
-    }
+    output.push({ type: 'message', role: msg.role, content: [...contentParts], status: 'completed' })
   }
 }
 
-function convertToolResultContent(content: unknown): { text: string; images: OpenAIChatContentPart[] } {
+function textPartType(role: AnthropicMessage['role']): 'input_text' | 'output_text' {
+  return role === 'assistant' ? 'output_text' : 'input_text'
+}
+
+function textContentParts(
+  role: AnthropicMessage['role'],
+  text: string,
+): OpenAIResponsesContentPart[] {
+  return [{ type: textPartType(role), text }]
+}
+
+function convertToolResultContent(content: unknown): { text: string; images: OpenAIResponsesContentPart[] } {
   if (typeof content === 'string') return { text: content, images: [] }
   if (!Array.isArray(content)) return { text: '', images: [] }
 
   const text: string[] = []
-  const images: OpenAIChatContentPart[] = []
+  const images: OpenAIResponsesContentPart[] = []
   for (const block of content as AnthropicContentBlock[]) {
     if (block.type === 'text') {
       text.push(block.text)
     } else if (block.type === 'image') {
       images.push({
-        type: 'image_url',
-        image_url: {
-          url: `data:${block.source.media_type};base64,${block.source.data}`,
-        },
+        type: 'input_image',
+        image_url: `data:${block.source.media_type};base64,${block.source.data}`,
       })
     }
   }
@@ -188,7 +188,7 @@ function convertToolChoice(choice: unknown): unknown {
     if (c.type === 'any') return 'required'
     if (c.type === 'none') return 'none'
     if (c.type === 'tool' && typeof c.name === 'string') {
-      return { type: 'function', function: { name: c.name } }
+      return { type: 'function', name: c.name }
     }
   }
   return 'auto'

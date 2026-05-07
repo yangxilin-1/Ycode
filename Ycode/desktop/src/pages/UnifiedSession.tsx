@@ -18,11 +18,13 @@ export function UnifiedSession({ sessionId }: UnifiedSessionProps) {
       {/* 根据模式渲染不同的会话界面 */}
       <div className="min-h-0 flex-1 overflow-hidden">
         {mode === 'code' ? (
-          <WorkspaceShell sessionId={sessionId}>
+          <WorkspaceShell sessionId={sessionId} mode="code">
             <CodeSession sessionId={sessionId} />
           </WorkspaceShell>
         ) : (
-          <ChatSession sessionId={sessionId} />
+          <WorkspaceShell sessionId={sessionId} mode="chat">
+            <ChatSession sessionId={sessionId} />
+          </WorkspaceShell>
         )}
       </div>
     </div>

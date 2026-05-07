@@ -23,6 +23,7 @@ import type {
   ToolExecutionMetadata,
 } from './ToolRuntime.js'
 import {
+  hasComputerUseDirective,
   resolveComputerUseRouting,
   type ComputerUseRouting,
 } from './computerUseRouting.js'
@@ -146,13 +147,22 @@ export class ChatEngine implements ConversationEngine {
 
       const messages: ChatModelMessage[] = [...history, modelUserMessage]
       const usage: TokenUsage = { input_tokens: 0, output_tokens: 0 }
-      const toolDefinitions = this.tools.getDefinitions()
-      const computerUseRouting = resolveComputerUseRouting(input.content, toolDefinitions)
+      const requestedComputerUse = hasComputerUseDirective(input.content)
+      const allToolDefinitions = this.tools.getDefinitions({ includeComputerUse: true })
+      const toolDefinitions = filterWriteDocumentTool(
+        this.tools.getDefinitions({ includeComputerUse: requestedComputerUse }),
+        input.content,
+      )
+      const computerUseRouting = requestedComputerUse
+        ? resolveComputerUseRouting(input.content, allToolDefinitions)
+        : null
       let parentUuid = userUuid
       let loop = 0
       let maxOutputTokensRecoveryCount = 0
 
-      const directIntent = resolveComputerUseDirectIntent(input.content, toolDefinitions)
+      const directIntent = requestedComputerUse
+        ? resolveComputerUseDirectIntent(input.content, allToolDefinitions)
+        : null
       if (directIntent) {
         const directResult = yield* this.runComputerUseDirectIntent({
           input,
@@ -629,6 +639,18 @@ export class ChatEngine implements ConversationEngine {
     isError: boolean
     metadata?: ToolExecutionMetadata
   }> {
+    const allowComputerUse = hasComputerUseDirective(args.input.content)
+    if (!allowComputerUse && this.isComputerUseTool(args.toolCall.name)) {
+      const content = 'Computer Use tools require the user to explicitly include @Computer Use in this turn.'
+      yield {
+        type: 'tool_result',
+        toolUseId: args.toolCall.id,
+        content,
+        isError: true,
+      }
+      return { content, isError: true, metadata: { summary: 'Computer Use not requested' } }
+    }
+
     const risk = this.tools.getRisk(args.toolCall.name)
     if (!risk) {
       const content = `Unknown tool: ${args.toolCall.name}`
@@ -692,6 +714,7 @@ export class ChatEngine implements ConversationEngine {
     const result = await this.tools.execute(args.toolCall.name, toolInput, {
       sessionId: args.input.sessionId,
       signal: args.input.signal,
+      allowComputerUse,
     })
     const isError = result.isError === true
     yield {
@@ -702,6 +725,11 @@ export class ChatEngine implements ConversationEngine {
       metadata: result.metadata,
     }
     return { content: result.content, isError, metadata: result.metadata }
+  }
+
+  private isComputerUseTool(toolName: string): boolean {
+    const checker = (this.tools as Partial<Pick<ChatToolRuntime, 'isComputerUseTool'>>).isComputerUseTool
+    return typeof checker === 'function' ? checker.call(this.tools, toolName) : false
   }
 }
 
@@ -1166,6 +1194,19 @@ function describeToolCall(name: string, input: Record<string, unknown>): string 
 
 function isRecoverableMaxOutputStop(stopReason: string | null): boolean {
   return stopReason === 'max_tokens' || stopReason === 'model_context_window_exceeded'
+}
+
+function filterWriteDocumentTool(
+  tools: ToolDefinition[],
+  userPrompt: string,
+): ToolDefinition[] {
+  if (shouldExposeWriteDocument(userPrompt)) return tools
+  return tools.filter((tool) => tool.name !== 'write_document')
+}
+
+function shouldExposeWriteDocument(userPrompt: string): boolean {
+  return /生成\s*(文档|word|docx)|创建\s*(文档|word|docx)|保存\s*成\s*(文件|文档|word|docx)|导出|下载|word\s+document|docx\s+file|document\s+artifact/i
+    .test(userPrompt)
 }
 
 export const chatEngine = new ChatEngine()

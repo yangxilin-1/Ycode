@@ -75,6 +75,10 @@ const thinkingStyles = `
   60% { content: '..'; }
   80%, 100% { content: '...'; }
 }
+.thinking-dots::after {
+  content: '';
+  animation: thinking-dots 1.4s steps(1, end) infinite;
+}
 .thinking-cursor {
   display: inline-block;
   width: 2px;
@@ -92,9 +96,5 @@ const thinkingStyles = `
   vertical-align: text-bottom;
   background: var(--color-text-tertiary);
   animation: thinking-cursor-blink 1s step-end infinite;
-}
-.thinking-dots::after {
-  content: '';
-  animation: thinking-dots 1.4s steps(1, end) infinite;
 }
 `

@@ -30,3 +30,13 @@ bun run build:macos-arm64
 
 产物位置：
 Ycode/desktop/build-artifacts/macos-arm64
+
+
+图标替换 
+
+图片在desktop\src-tauri\app-icon.png
+
+cd desktop
+bun run tauri icon .\src-tauri\app-icon.png
+
+

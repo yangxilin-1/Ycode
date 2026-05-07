@@ -4,10 +4,17 @@ import type {
   ToolExecutionResult,
 } from './ToolRuntime.js'
 import { computerUseRuntime, type ComputerUseRuntime } from './ComputerUseRuntime.js'
+import { documentArtifactService } from '../services/documentArtifactService.js'
+import { formatWebSearchResults, searchWeb } from '../services/webSearchService.js'
 
 export type ChatToolExecutionContext = {
   sessionId: string
   signal: AbortSignal
+  allowComputerUse?: boolean
+}
+
+type ToolDefinitionOptions = {
+  includeComputerUse?: boolean
 }
 
 type ChatToolHandler = {
@@ -27,17 +34,23 @@ export class ChatToolRuntime {
     this.tools = [
       this.createCurrentTimeTool(),
       this.createCalculatorTool(),
+      this.createWriteDocumentTool(),
       this.createWeatherTool(),
       this.createWebSearchTool(),
       this.createWebFetchTool(),
     ]
   }
 
-  getDefinitions(): ToolDefinition[] {
+  getDefinitions(options: ToolDefinitionOptions = {}): ToolDefinition[] {
+    const includeComputerUse = options.includeComputerUse === true
     return [
       ...this.tools.map((tool) => tool.definition),
-      ...this.computerUse.getDefinitions(),
+      ...(includeComputerUse ? this.computerUse.getDefinitions() : []),
     ]
+  }
+
+  isComputerUseTool(toolName: string): boolean {
+    return this.computerUse.hasTool(toolName)
   }
 
   getRisk(toolName: string): ToolDefinition['risk'] | null {
@@ -53,6 +66,13 @@ export class ChatToolRuntime {
     const tool = this.tools.find((entry) => entry.definition.name === toolName)
     if (!tool) {
       if (this.computerUse.hasTool(toolName)) {
+        if (!context.allowComputerUse) {
+          return {
+            content: 'Computer Use tools require the user to explicitly include @Computer Use in this turn.',
+            isError: true,
+            metadata: { summary: 'Computer Use not requested' },
+          }
+        }
         const startedAt = Date.now()
         try {
           return withDuration(
@@ -179,6 +199,78 @@ export class ChatToolRuntime {
     }
   }
 
+  private createWriteDocumentTool(): ChatToolHandler {
+    return {
+      definition: {
+        name: 'write_document',
+        description: [
+          'Generate a complete styled Microsoft Word .docx document file without using Computer Use or controlling Microsoft Word.',
+          'Use this only when the user explicitly asks for a document file or artifact, such as 生成文档, 生成Word, 生成docx, 保存成文件, 导出, 下载, Word document, DOCX file, or document artifact.',
+          'Do not use this for ordinary writing requests such as 写一篇作文, 写一篇文章, 写一封信, 写报告内容, drafting text, or answering in prose unless the user explicitly asks to create/export/save a document file.',
+          'The content should be the complete final document body. Use semantic Markdown or HTML with headings, paragraphs, lists, and tables when helpful.',
+          'Do not call Computer Use for document generation unless the user explicitly asks to operate an app with @Computer Use.',
+        ].join('\n'),
+        risk: 'read',
+        input_schema: {
+          type: 'object',
+          required: ['title', 'content'],
+          properties: {
+            title: {
+              type: 'string',
+              description: 'Concise document title, in the user language.',
+            },
+            content: {
+              type: 'string',
+              description: 'Complete document body in Markdown or simple semantic HTML. Do not include the title as an H1 unless the user asked for it in the body.',
+            },
+            document_type: {
+              type: 'string',
+              description: 'Document category such as report, proposal, summary, letter, article, essay, specification, minutes, or other.',
+            },
+            source_format: {
+              type: 'string',
+              enum: ['markdown', 'html', 'plain'],
+              description: 'Format of content. Defaults to auto-detect.',
+            },
+          },
+        },
+      },
+      execute: async (input) => {
+        const obj = asObject(input)
+        const title = requireString(obj.title, 'title').trim()
+        const content = requireString(obj.content, 'content').trim()
+        const sourceFormat = stringFromUnknown(obj.source_format)
+        if (!title) throw new Error('title is required.')
+        if (!content) throw new Error('content is required.')
+
+        const document = await documentArtifactService.create({
+          title,
+          content,
+          documentType: stringFromUnknown(obj.document_type) || 'other',
+          sourceFormat:
+            sourceFormat === 'html' || sourceFormat === 'markdown' || sourceFormat === 'plain'
+              ? sourceFormat
+              : undefined,
+        })
+
+        return {
+          content: [
+            `已生成 Word 文档《${document.title}》。`,
+            `文件名: ${document.fileName}`,
+            `字数: 约 ${document.charCount} 字`,
+            '点击文档卡片可预览和另存为。',
+          ].join('\n'),
+          metadata: {
+            summary: 'Word document generated',
+            document,
+            outputFile: document.filePath,
+            bytes: document.bytes,
+          },
+        }
+      },
+    }
+  }
+
   private createWeatherTool(): ChatToolHandler {
     return {
       definition: {
@@ -289,14 +381,11 @@ export class ChatToolRuntime {
         if (!query) throw new Error('query is required.')
         const maxResults = clampNumber(obj.max_results, 1, 10, DEFAULT_MAX_SEARCH_RESULTS)
 
-        const url = new URL('https://api.duckduckgo.com/')
-        url.searchParams.set('q', query)
-        url.searchParams.set('format', 'json')
-        url.searchParams.set('no_html', '1')
-        url.searchParams.set('skip_disambig', '1')
-
-        const data = await fetchJson<Record<string, unknown>>(url.toString(), context.signal)
-        const results = extractDuckDuckGoResults(data).slice(0, maxResults)
+        const results = await searchWeb({
+          query,
+          maxResults,
+          signal: context.signal,
+        })
         if (results.length === 0) {
           return {
             content: `No web search results returned for "${query}".`,
@@ -305,13 +394,7 @@ export class ChatToolRuntime {
         }
 
         return {
-          content: results
-            .map((result, index) => [
-              `${index + 1}. ${result.title}`,
-              result.url ? `   URL: ${result.url}` : '',
-              result.snippet ? `   ${result.snippet}` : '',
-            ].filter(Boolean).join('\n'))
-            .join('\n\n'),
+          content: formatWebSearchResults(results),
           metadata: {
             summary: results.length === 1 ? '1 result' : `${results.length} results`,
             matches: results.length,
@@ -385,56 +468,6 @@ function fetchJson<T>(url: string, signal: AbortSignal): Promise<T> {
       throw new Error(`Request failed with HTTP ${response.status}.`)
     }
     return (await response.json()) as T
-  })
-}
-
-type SearchResult = {
-  title: string
-  snippet: string
-  url: string
-}
-
-function extractDuckDuckGoResults(data: Record<string, unknown>): SearchResult[] {
-  const results: SearchResult[] = []
-  const heading = stringFromUnknown(data.Heading)
-  const abstractText = stringFromUnknown(data.AbstractText)
-  const abstractUrl = stringFromUnknown(data.AbstractURL)
-  if (heading || abstractText || abstractUrl) {
-    results.push({
-      title: heading || abstractUrl || 'DuckDuckGo result',
-      snippet: abstractText,
-      url: abstractUrl,
-    })
-  }
-
-  const related = Array.isArray(data.RelatedTopics) ? data.RelatedTopics : []
-  for (const item of related) {
-    collectRelatedTopic(item, results)
-  }
-
-  return results.filter((result, index, all) =>
-    result.title &&
-    all.findIndex((entry) => entry.title === result.title && entry.url === result.url) === index,
-  )
-}
-
-function collectRelatedTopic(item: unknown, results: SearchResult[]): void {
-  if (!item || typeof item !== 'object') return
-  const obj = item as Record<string, unknown>
-  if (Array.isArray(obj.Topics)) {
-    for (const nested of obj.Topics) collectRelatedTopic(nested, results)
-    return
-  }
-
-  const text = stringFromUnknown(obj.Text)
-  const firstUrl = stringFromUnknown(obj.FirstURL)
-  if (!text && !firstUrl) return
-
-  const [title, ...rest] = text.split(' - ')
-  results.push({
-    title: title || firstUrl || 'Search result',
-    snippet: rest.join(' - '),
-    url: firstUrl,
   })
 }
 

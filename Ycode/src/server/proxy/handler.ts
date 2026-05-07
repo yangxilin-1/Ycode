@@ -61,9 +61,9 @@ export async function handleProxyRequest(req: Request, url: URL): Promise<Respon
 
   try {
     if (config.apiFormat === 'openai_chat') {
-      return await handleOpenaiChat(body, baseUrl, config.apiKey, isStream)
+      return await handleOpenaiChat(body, baseUrl, config.apiKey, isStream, config.baseUrlMode)
     } else {
-      return await handleOpenaiResponses(body, baseUrl, config.apiKey, isStream)
+      return await handleOpenaiResponses(body, baseUrl, config.apiKey, isStream, config.baseUrlMode)
     }
   } catch (err) {
     console.error('[Proxy] Upstream request failed:', err)
@@ -85,9 +85,10 @@ async function handleOpenaiChat(
   baseUrl: string,
   apiKey: string,
   isStream: boolean,
+  baseUrlMode: 'base' | 'endpoint' = 'base',
 ): Promise<Response> {
   const transformed = anthropicToOpenaiChat(body)
-  const url = `${baseUrl}/v1/chat/completions`
+  const url = resolveProviderRequestUrl(baseUrl, '/v1/chat/completions', baseUrlMode)
 
   const upstream = await fetch(url, {
     method: 'POST',
@@ -142,9 +143,10 @@ async function handleOpenaiResponses(
   baseUrl: string,
   apiKey: string,
   isStream: boolean,
+  baseUrlMode: 'base' | 'endpoint' = 'base',
 ): Promise<Response> {
   const transformed = anthropicToOpenaiResponses(body)
-  const url = `${baseUrl}/v1/responses`
+  const url = resolveProviderRequestUrl(baseUrl, '/v1/responses', baseUrlMode)
 
   const upstream = await fetch(url, {
     method: 'POST',
@@ -192,4 +194,14 @@ async function handleOpenaiResponses(
   const responseBody = await upstream.json()
   const anthropicResponse = openaiResponsesToAnthropic(responseBody, body.model)
   return Response.json(anthropicResponse)
+}
+
+function resolveProviderRequestUrl(
+  baseUrl: string,
+  defaultPath: string,
+  baseUrlMode: 'base' | 'endpoint' = 'base',
+): string {
+  return baseUrlMode === 'endpoint'
+    ? baseUrl
+    : `${baseUrl}${defaultPath}`
 }

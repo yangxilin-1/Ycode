@@ -93,7 +93,7 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     id: 'custom',
     name: 'Custom',
     baseUrl: '',
-    apiFormat: 'anthropic',
+    apiFormat: 'openai_chat',
     defaultModels: { main: '', haiku: '', sonnet: '', opus: '' },
     needsApiKey: true,
     websiteUrl: '',

@@ -8,6 +8,16 @@
 
 import { ProviderService } from './providerService.js'
 import { sessionService } from './sessionService.js'
+import { anthropicToOpenaiChat } from '../proxy/transform/anthropicToOpenaiChat.js'
+import { anthropicToOpenaiResponses } from '../proxy/transform/anthropicToOpenaiResponses.js'
+import { openaiChatToAnthropic } from '../proxy/transform/openaiChatToAnthropic.js'
+import { openaiResponsesToAnthropic } from '../proxy/transform/openaiResponsesToAnthropic.js'
+import type {
+  AnthropicRequest,
+  AnthropicResponse,
+  OpenAIChatResponse,
+  OpenAIResponsesResponse,
+} from '../proxy/transform/types.js'
 
 const TITLE_MAX_LEN = 50
 
@@ -56,30 +66,53 @@ export async function generateTitle(conversationText: string): Promise<string | 
     if (!provider?.baseUrl || !provider?.apiKey) return null
 
     const model = provider.models.haiku || provider.models.main
-    const url = `${provider.baseUrl.replace(/\/+$/, '')}/v1/messages`
+    const baseUrl = provider.baseUrl.replace(/\/+$/, '')
+    const apiFormat = provider.apiFormat ?? 'anthropic'
+    const requestBody: AnthropicRequest = {
+      model,
+      max_tokens: 100,
+      system: TITLE_SYSTEM_PROMPT,
+      messages: [{ role: 'user', content: trimmed.slice(0, 2000) }],
+    }
+    const url = provider.presetId === 'custom'
+      ? baseUrl
+      : apiFormat === 'openai_chat'
+        ? `${baseUrl}/v1/chat/completions`
+        : apiFormat === 'openai_responses'
+          ? `${baseUrl}/v1/responses`
+          : `${baseUrl}/v1/messages`
+    const headers = apiFormat === 'anthropic'
+      ? {
+          'Content-Type': 'application/json',
+          'x-api-key': provider.apiKey,
+          'anthropic-version': '2023-06-01',
+        }
+      : {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${provider.apiKey}`,
+        }
+    const body = apiFormat === 'openai_chat'
+      ? anthropicToOpenaiChat(requestBody)
+      : apiFormat === 'openai_responses'
+        ? anthropicToOpenaiResponses(requestBody)
+        : requestBody
 
     const response = await fetch(url, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-api-key': provider.apiKey,
-        'anthropic-version': '2023-06-01',
-      },
-      body: JSON.stringify({
-        model,
-        max_tokens: 100,
-        system: TITLE_SYSTEM_PROMPT,
-        messages: [{ role: 'user', content: trimmed.slice(0, 2000) }],
-      }),
+      headers,
+      body: JSON.stringify(body),
       signal: AbortSignal.timeout(15_000),
     })
 
     if (!response.ok) return null
 
-    const body = (await response.json()) as {
-      content?: Array<{ type: string; text?: string }>
-    }
-    const text = body.content?.find((b) => b.type === 'text')?.text
+    const responseBody = (await response.json()) as unknown
+    const anthropicResponse: AnthropicResponse = apiFormat === 'openai_chat'
+      ? openaiChatToAnthropic(responseBody as OpenAIChatResponse, model)
+      : apiFormat === 'openai_responses'
+        ? openaiResponsesToAnthropic(responseBody as OpenAIResponsesResponse, model)
+        : responseBody as AnthropicResponse
+    const text = anthropicResponse.content?.find((b) => b.type === 'text')?.text
     if (!text) return null
 
     // Parse JSON response

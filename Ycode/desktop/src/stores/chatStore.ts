@@ -98,7 +98,7 @@ type ChatStore = {
   ) => void
   setSessionPermissionMode: (sessionId: string, mode: PermissionMode) => void
   stopGeneration: (sessionId: string) => void
-  loadHistory: (sessionId: string) => Promise<void>
+  loadHistory: (sessionId: string, options?: { force?: boolean }) => Promise<void>
   clearMessages: (sessionId: string) => void
   handleServerMessage: (sessionId: string, msg: ServerMessage) => void
 }
@@ -382,16 +382,24 @@ export const useChatStore = create<ChatStore>((set, get) => ({
     })
   },
 
-  loadHistory: async (sessionId) => {
+  loadHistory: async (sessionId, options) => {
     try {
       const { messages } = await sessionsApi.getMessages(sessionId)
       const uiMessages = mapHistoryMessagesToUiMessages(messages)
       const restoredNotifications = reconstructAgentNotifications(messages)
       set((state) => {
         const session = state.sessions[sessionId]
-        if (!session || session.messages.length > 0) return state
+        if (!session || (!options?.force && session.messages.length > 0)) return state
         return { sessions: updateSessionIn(state.sessions, sessionId, (s) => ({
           messages: uiMessages,
+          streamingText: '',
+          streamingToolInput: '',
+          chatState: 'idle',
+          activeThinkingId: null,
+          activeToolUseId: null,
+          activeToolName: null,
+          pendingPermission: null,
+          pendingComputerUsePermission: null,
           agentTaskNotifications: { ...s.agentTaskNotifications, ...restoredNotifications },
         })) }
       })
@@ -638,7 +646,14 @@ export const useChatStore = create<ChatStore>((set, get) => ({
           if (pendingText.trim()) {
             newMessages.push({ id: nextId(), type: 'assistant_text' as const, content: pendingText, timestamp: Date.now() })
           }
-          newMessages.push({ id: nextId(), type: 'error', message: msg.message, code: msg.code, timestamp: Date.now() })
+          newMessages.push({
+            id: nextId(),
+            type: 'error',
+            message: msg.message,
+            code: msg.code,
+            timestamp: Date.now(),
+            ...(msg.detail ? { detail: msg.detail } : {}),
+          })
           return {
             messages: newMessages,
             chatState: 'idle',

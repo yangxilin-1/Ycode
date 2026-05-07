@@ -14,6 +14,12 @@ export const ApiFormatSchema = z.enum([
 ])
 export type ApiFormat = z.infer<typeof ApiFormatSchema>
 
+export const BaseUrlModeSchema = z.enum([
+  'base',      // Provider base URL; server appends the API path.
+  'endpoint',  // Complete request URL; server uses it as-is.
+])
+export type BaseUrlMode = z.infer<typeof BaseUrlModeSchema>
+
 export const ModelMappingSchema = z.object({
   main: z.string(),
   haiku: z.string(),
@@ -61,6 +67,7 @@ export const TestProviderSchema = z.object({
   apiKey: z.string().min(1),
   modelId: z.string().min(1),
   apiFormat: ApiFormatSchema.default('anthropic'),
+  baseUrlMode: BaseUrlModeSchema.optional(),
 })
 
 // TypeScript types
@@ -77,6 +84,7 @@ export interface ProviderTestStepResult {
   error?: string
   modelUsed?: string
   httpStatus?: number
+  requestUrl?: string
 }
 
 export interface ProviderTestResult {

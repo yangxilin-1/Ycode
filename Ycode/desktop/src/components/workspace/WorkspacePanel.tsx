@@ -3,16 +3,24 @@ import {
   Circle,
   CircleCheck,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ClipboardCheck,
+  Download,
+  FileText,
+  FolderOpen,
   History,
   ListTree,
   Maximize2,
   RefreshCw,
   RotateCcw,
+  Search,
   TriangleAlert,
   X,
 } from 'lucide-react'
 import { Highlight, type PrismTheme } from 'prism-react-renderer'
+import { documentsApi } from '../../api/documents'
+import { isTauriRuntime } from '../../lib/desktopRuntime'
 import {
   workspaceApi,
   type WorkspaceChangeFile,
@@ -21,14 +29,15 @@ import {
 } from '../../api/workspace'
 import { useChatStore } from '../../stores/chatStore'
 import { useDesktopTaskStore } from '../../stores/desktopTaskStore'
-import type { WorkspacePanel as WorkspacePanelKind } from '../../stores/uiStore'
-import type { ToolResultMetadata, UIMessage } from '../../types/chat'
+import { useUIStore, type WorkspacePanel as WorkspacePanelKind } from '../../stores/uiStore'
+import type { DocumentArtifactMetadata, DocumentArtifactPreview, DocumentPreviewBlock, ToolResultMetadata, UIMessage } from '../../types/chat'
 import { FolderLineIcon, PreviewLineIcon } from '../shared/LineIcons'
 import { WorkspaceFileIcon, WorkspaceFileTree } from './WorkspaceFileTree'
 
 type Props = {
   sessionId: string
   panel: WorkspacePanelKind
+  mode?: 'code' | 'chat'
   selectedFile: string | null
   selectedReviewFile: string | null
   onSelectFile: (path: string) => void
@@ -82,6 +91,7 @@ type WorkspaceChangeState = {
 export function WorkspacePanel({
   sessionId,
   panel,
+  mode = 'code',
   selectedFile,
   selectedReviewFile,
   onSelectFile,
@@ -90,6 +100,10 @@ export function WorkspacePanel({
   onClose,
 }: Props) {
   const messages = useChatStore((s) => s.sessions[sessionId]?.messages ?? [])
+  const activeDocumentPreview = useUIStore((s) => s.activeDocumentPreview)
+  const panelWidth = useUIStore((s) => s.workspacePanelWidth)
+  const setPanelWidth = useUIStore((s) => s.setWorkspacePanelWidth)
+  const [resizing, setResizing] = useState(false)
   const conversationChanges = useMemo(() => extractConversationChanges(messages), [messages])
   const conversationKey = useMemo(
     () => conversationChanges.map((change) => change.path).join('|'),
@@ -107,35 +121,70 @@ export function WorkspacePanel({
     }
     return patches
   }, [conversationChanges])
+  const isDocumentPreviewSurface = panel === 'preview' && mode === 'chat' && Boolean(activeDocumentPreview)
+
+  const startResize = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
+    event.preventDefault()
+    const startX = event.clientX
+    const startWidth = panelWidth
+    setResizing(true)
+
+    const handlePointerMove = (moveEvent: PointerEvent) => {
+      setPanelWidth(startWidth + startX - moveEvent.clientX)
+    }
+    const handlePointerUp = () => {
+      setResizing(false)
+      window.removeEventListener('pointermove', handlePointerMove)
+      window.removeEventListener('pointerup', handlePointerUp)
+    }
+
+    window.addEventListener('pointermove', handlePointerMove)
+    window.addEventListener('pointerup', handlePointerUp)
+  }, [panelWidth, setPanelWidth])
 
   return (
-    <aside className="w-[390px] shrink-0 border-l border-[var(--color-border)] bg-[var(--color-surface)]">
+    <aside
+      className={`relative shrink-0 border-l border-[var(--color-border)] bg-[var(--color-surface)] ${resizing ? 'select-none' : ''}`}
+      style={{ width: panelWidth }}
+    >
+      <div
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="调整预览宽度"
+        title="拖拽调整预览宽度"
+        onPointerDown={startResize}
+        className="absolute bottom-0 left-0 top-0 z-20 w-2 -translate-x-1 cursor-col-resize"
+      >
+        <div className={`mx-auto h-full w-px transition-colors ${resizing ? 'bg-[var(--color-brand)]' : 'bg-transparent hover:bg-[var(--color-brand)]/55'}`} />
+      </div>
       <div className="flex h-full min-h-0 flex-col">
-        <div className="flex h-12 shrink-0 items-center gap-2 border-b border-[var(--color-border)]/60 px-4">
-          <span className="text-[var(--color-text-tertiary)]">
-            {panel === 'files'
-              ? <FolderLineIcon size={18} />
-              : panel === 'timeline'
-                ? <History size={18} />
-                : <PreviewLineIcon size={18} />}
-          </span>
-          <span className="flex-1 text-sm font-semibold text-[var(--color-text-primary)]">
-            {panel === 'files'
-              ? (changedFiles.length > 0 ? '项目文件' : '所有文件')
-              : panel === 'timeline'
-                ? '代码时间线'
-                : '预览'}
-          </span>
-          <button
-            type="button"
-            onClick={onClose}
-            className="flex h-7 w-7 items-center justify-center rounded-md text-[var(--color-text-tertiary)] transition-colors hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text-primary)]"
-            aria-label="关闭面板"
-            title="关闭面板"
-          >
-            <X size={16} strokeWidth={2} />
-          </button>
-        </div>
+        {!isDocumentPreviewSurface && (
+          <div className="flex h-12 shrink-0 items-center gap-2 border-b border-[var(--color-border)]/60 px-4">
+            <span className="text-[var(--color-text-tertiary)]">
+              {panel === 'files'
+                ? <FolderLineIcon size={18} />
+                : panel === 'timeline'
+                  ? <History size={18} />
+                  : <PreviewLineIcon size={18} />}
+            </span>
+            <span className="flex-1 text-sm font-semibold text-[var(--color-text-primary)]">
+              {panel === 'files'
+                ? (changedFiles.length > 0 ? '项目文件' : '所有文件')
+                : panel === 'timeline'
+                  ? '代码时间线'
+                  : '预览'}
+            </span>
+            <button
+              type="button"
+              onClick={onClose}
+              className="flex h-7 w-7 items-center justify-center rounded-md text-[var(--color-text-tertiary)] transition-colors hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text-primary)]"
+              aria-label="关闭面板"
+              title="关闭面板"
+            >
+              <X size={16} strokeWidth={2} />
+            </button>
+          </div>
+        )}
 
         {panel === 'files' ? (
           <FilesPanel
@@ -156,14 +205,17 @@ export function WorkspacePanel({
         ) : (
           <PreviewPanel
             sessionId={sessionId}
+            mode={mode}
             selectedFile={selectedFile}
             selectedReviewFile={selectedReviewFile}
+            document={activeDocumentPreview}
             changedFiles={changedFiles}
             changesState={workspaceChanges}
             conversationPatches={conversationPatches}
             onSelectFile={onSelectFile}
             onSelectReviewFile={onSelectReviewFile}
             onClearSelectedFile={onClearSelectedFile}
+            onClosePanel={onClose}
           />
         )}
       </div>
@@ -238,34 +290,46 @@ function FilesPanel({
 
 function PreviewPanel({
   sessionId,
+  mode,
   selectedFile,
   selectedReviewFile,
+  document,
   changedFiles,
   changesState,
   conversationPatches,
   onSelectFile,
   onSelectReviewFile,
   onClearSelectedFile,
+  onClosePanel,
 }: {
   sessionId: string
+  mode: 'code' | 'chat'
   selectedFile: string | null
   selectedReviewFile: string | null
+  document: DocumentArtifactMetadata | null
   changedFiles: DisplayChangeFile[]
   changesState: WorkspaceChangeState
   conversationPatches: Map<string, string>
   onSelectFile: (path: string) => void
   onSelectReviewFile: (path: string) => void
   onClearSelectedFile?: () => void
+  onClosePanel: () => void
 }) {
-  const [activeTab, setActiveTab] = useState<'review' | 'overview' | 'file'>(
-    changedFiles.length > 0 ? 'review' : 'overview',
+  const clearDocumentPreview = useUIStore((s) => s.clearDocumentPreview)
+  const isChatMode = mode === 'chat'
+  const [activeTab, setActiveTab] = useState<'review' | 'overview' | 'file' | 'document'>(
+    document ? 'document' : isChatMode ? 'overview' : changedFiles.length > 0 ? 'review' : 'overview',
   )
 
   useEffect(() => {
-    if (!selectedFile) {
+    if (document) {
+      setActiveTab('document')
+    } else if (isChatMode) {
+      setActiveTab('overview')
+    } else if (!selectedFile) {
       setActiveTab(changedFiles.length > 0 ? 'review' : 'overview')
     }
-  }, [sessionId, changedFiles.length, selectedFile])
+  }, [sessionId, changedFiles.length, document, isChatMode, selectedFile])
 
   useEffect(() => {
     if (selectedFile) setActiveTab('file')
@@ -288,18 +352,26 @@ function PreviewPanel({
     setActiveTab(changedFiles.length > 0 ? 'review' : 'overview')
   }
 
+  const closeDocumentPreview = () => {
+    clearDocumentPreview()
+    setActiveTab(!isChatMode && selectedFile ? 'file' : !isChatMode && changedFiles.length > 0 ? 'review' : 'overview')
+  }
+
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex h-11 shrink-0 items-center gap-2 border-b border-[var(--color-border)]/50 px-3">
-        {changedFiles.length > 0 && (
+      {!isChatMode && (
+        <div className="flex h-11 shrink-0 items-center gap-2 border-b border-[var(--color-border)]/50 px-3">
+        {!isChatMode && changedFiles.length > 0 && (
           <PanelTab active={activeTab === 'review'} onClick={() => setActiveTab('review')} icon={<ClipboardCheck size={15} />}>
             审查
           </PanelTab>
         )}
-        <PanelTab active={activeTab === 'overview'} onClick={() => setActiveTab('overview')} icon={<ListTree size={15} />}>
-          概览
-        </PanelTab>
-        {selectedFile && (
+        {!isChatMode && (
+          <PanelTab active={activeTab === 'overview'} onClick={() => setActiveTab('overview')} icon={<ListTree size={15} />}>
+            概览
+          </PanelTab>
+        )}
+        {!isChatMode && selectedFile && (
           <PanelTab
             active={activeTab === 'file'}
             onClick={() => setActiveTab('file')}
@@ -310,14 +382,28 @@ function PreviewPanel({
             {selectedFile.split('/').pop()}
           </PanelTab>
         )}
+        {document && (
+          <PanelTab
+            active={activeTab === 'document'}
+            onClick={() => setActiveTab('document')}
+            onClose={closeDocumentPreview}
+            closeLabel="关闭文档预览"
+            icon={<FileText size={15} strokeWidth={1.9} />}
+          >
+            {document.title}
+          </PanelTab>
+        )}
         <div className="flex-1" />
         <span className="text-[var(--color-text-tertiary)]">
           <Maximize2 size={15} strokeWidth={2} />
         </span>
-      </div>
+        </div>
+      )}
 
       <div className="min-h-0 flex-1 overflow-y-auto">
-        {activeTab === 'review' ? (
+        {activeTab === 'document' && document ? (
+          <DocumentPreviewContent document={document} onClosePanel={onClosePanel} />
+        ) : activeTab === 'review' && !isChatMode ? (
           <ReviewContent
             sessionId={sessionId}
             changedFiles={changedFiles}
@@ -327,10 +413,12 @@ function PreviewPanel({
             onSelectReviewFile={onSelectReviewFile}
             onSelectFile={onSelectFile}
           />
-        ) : activeTab === 'overview' ? (
+        ) : activeTab === 'overview' && !isChatMode ? (
           <OverviewContent sessionId={sessionId} onSelectFile={onSelectFile} />
-        ) : selectedFile ? (
+        ) : selectedFile && !isChatMode ? (
           <FilePreview sessionId={sessionId} path={selectedFile} />
+        ) : isChatMode ? (
+          <PanelHint text="点击对话里的文档卡片，在这里预览生成的 Word 文档。" />
         ) : (
           <div className="px-4 py-6 text-sm text-[var(--color-text-tertiary)]">
             从文件列表选择一个文件进行预览。
@@ -667,6 +755,323 @@ function IconButton({
       {icon}
     </button>
   )
+}
+
+const DOCUMENT_PREVIEW_PAGE_WIDTH = 760
+const DOCUMENT_PREVIEW_PAGE_MIN_HEIGHT = 980
+const DOCUMENT_PREVIEW_RIGHT_GUTTER = 16
+
+function DocumentPreviewContent({
+  document,
+  onClosePanel,
+}: {
+  document: DocumentArtifactMetadata
+  onClosePanel: () => void
+}) {
+  const [preview, setPreview] = useState<DocumentArtifactPreview | null>(null)
+  const [loading, setLoading] = useState(false)
+  const [previewError, setPreviewError] = useState<string | null>(null)
+  const [actionError, setActionError] = useState<string | null>(null)
+  const [busyAction, setBusyAction] = useState<'open' | 'download' | 'reveal' | ''>('')
+  const [zoom, setZoom] = useState(75)
+  const panelWidth = useUIStore((s) => s.workspacePanelWidth)
+  const pageLayout = useMemo(() => {
+    const scale = zoom / 100
+    const scaledWidth = DOCUMENT_PREVIEW_PAGE_WIDTH * scale
+    const scaledHeight = DOCUMENT_PREVIEW_PAGE_MIN_HEIGHT * scale
+    const availableWidth = Math.max(0, panelWidth - DOCUMENT_PREVIEW_RIGHT_GUTTER)
+    return {
+      scale,
+      scaledWidth,
+      scaledHeight,
+      leftOffset: Math.max(0, Math.floor((availableWidth - scaledWidth) / 2)),
+    }
+  }, [panelWidth, zoom])
+
+  useEffect(() => {
+    let cancelled = false
+    setLoading(true)
+    setPreviewError(null)
+    setActionError(null)
+    setPreview(null)
+    documentsApi.preview(document)
+      .then((result) => {
+        if (!cancelled) setPreview(result)
+      })
+      .catch((err) => {
+        if (!cancelled) setPreviewError(toDocumentPreviewError(err))
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false)
+      })
+    return () => { cancelled = true }
+  }, [document])
+
+  const openSystemDocument = async () => {
+    setBusyAction('open')
+    setActionError(null)
+    try {
+      const result = await documentsApi.open(document)
+      if (!result.ok) setActionError(result.error || '文档操作失败')
+    } catch (err) {
+      setActionError(toDocumentPreviewError(err))
+    } finally {
+      setBusyAction('')
+    }
+  }
+
+  const saveDocumentAs = async () => {
+    setBusyAction('download')
+    setActionError(null)
+    try {
+      if (isTauriRuntime()) {
+        const { save } = await import('@tauri-apps/plugin-dialog')
+        const selected = await save({
+          title: '另存为 Word 文档',
+          defaultPath: document.fileName,
+          filters: [{ name: 'Word 文档', extensions: ['docx'] }],
+        })
+        if (typeof selected !== 'string' || !selected) return
+        const result = await documentsApi.save(document, ensureDocxPath(selected))
+        if (!result.ok) setActionError(result.error || '文档保存失败')
+        return
+      }
+
+      await downloadDocumentBlob(document)
+    } catch (err) {
+      setActionError(toDocumentPreviewError(err))
+    } finally {
+      setBusyAction('')
+    }
+  }
+
+  const revealSystemDocument = async () => {
+    setBusyAction('reveal')
+    setActionError(null)
+    try {
+      const result = await documentsApi.reveal(document)
+      if (!result.ok) setActionError(result.error || '无法打开文件所在位置')
+    } catch (err) {
+      setActionError(toDocumentPreviewError(err))
+    } finally {
+      setBusyAction('')
+    }
+  }
+
+  const blocks = preview?.blocks?.length
+    ? preview.blocks
+    : document.previewText
+      ? [{ kind: 'paragraph', text: document.previewText } as DocumentPreviewBlock]
+      : []
+  const hasPreviewFallback = Boolean(previewError && blocks.length > 0)
+
+  return (
+    <div className="flex min-h-full flex-col bg-[var(--color-surface-container-lowest)] text-[var(--color-text-primary)]">
+      <div className="flex h-12 shrink-0 items-center gap-2 border-b border-[var(--color-border)]/50 bg-[var(--color-surface)] px-3">
+        <div className="flex h-8 min-w-0 max-w-[210px] items-center gap-2 rounded-lg border border-[var(--color-border)]/50 bg-[var(--color-surface-container-low)] px-2">
+          <FileText size={15} strokeWidth={1.9} className="shrink-0 text-[var(--color-brand)]" aria-hidden="true" />
+          <span className="min-w-0 truncate text-[12px] font-medium text-[var(--color-text-primary)]">
+            {document.fileName}
+          </span>
+        </div>
+        <button
+          type="button"
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-[var(--color-text-tertiary)] transition-colors hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text-primary)]"
+          aria-label="搜索文档"
+          title="搜索文档"
+        >
+          <Search size={15} strokeWidth={1.9} aria-hidden="true" />
+        </button>
+        <div className="flex-1" />
+        <button
+          type="button"
+          onClick={onClosePanel}
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-[var(--color-text-tertiary)] transition-colors hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text-primary)]"
+          aria-label="关闭文档预览"
+          title="关闭文档预览"
+        >
+          <X size={16} strokeWidth={2} />
+        </button>
+      </div>
+
+      <div className="flex h-11 shrink-0 items-center gap-3 border-b border-[var(--color-border)]/45 bg-[var(--color-surface)] px-4">
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          <span className="min-w-0 truncate text-[13px] font-semibold text-[var(--color-text-primary)]">
+            {document.title}
+          </span>
+          <span className="shrink-0 text-[12px] text-[var(--color-text-tertiary)]">DOC</span>
+        </div>
+        <div className="hidden items-center gap-3 text-[12px] text-[var(--color-text-tertiary)] sm:flex">
+          <button type="button" className="rounded p-1 opacity-45" aria-label="上一页" disabled>
+            <ChevronLeft size={15} strokeWidth={1.9} />
+          </button>
+          <span className="font-medium text-[var(--color-text-primary)]">1/1</span>
+          <button type="button" className="rounded p-1 opacity-45" aria-label="下一页" disabled>
+            <ChevronRight size={15} strokeWidth={1.9} />
+          </button>
+        </div>
+        <select
+          value={zoom}
+          onChange={(event) => setZoom(Number(event.target.value))}
+          className="h-8 rounded-md border border-transparent bg-transparent px-1 text-[12px] font-medium text-[var(--color-text-secondary)] outline-none transition-colors hover:border-[var(--color-border)] hover:bg-[var(--color-surface-hover)]"
+          aria-label="缩放比例"
+        >
+          <option value={60}>60%</option>
+          <option value={75}>75%</option>
+          <option value={90}>90%</option>
+          <option value={100}>100%</option>
+        </select>
+        <div className="flex shrink-0 items-center gap-1">
+          <button
+            type="button"
+            onClick={() => void revealSystemDocument()}
+            disabled={busyAction !== ''}
+            className="flex h-8 w-8 items-center justify-center rounded-md border border-[var(--color-border)]/70 bg-[var(--color-surface)] text-[var(--color-text-secondary)] shadow-sm transition-colors hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text-primary)] disabled:cursor-not-allowed disabled:opacity-55"
+            aria-label="打开文件所在位置"
+            title="打开文件所在位置"
+          >
+            <FolderOpen size={14} strokeWidth={1.9} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            onClick={() => void saveDocumentAs()}
+            disabled={busyAction !== ''}
+            className="flex h-8 w-8 items-center justify-center rounded-md border border-[var(--color-border)]/70 bg-[var(--color-surface)] text-[var(--color-text-secondary)] shadow-sm transition-colors hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text-primary)] disabled:cursor-not-allowed disabled:opacity-55"
+            aria-label="另存为 Word 文档"
+            title="另存为 Word 文档"
+          >
+            <Download size={14} strokeWidth={1.9} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            onClick={() => void openSystemDocument()}
+            disabled={busyAction !== ''}
+            className="inline-flex h-8 shrink-0 items-center rounded-md border border-[var(--color-border)]/70 bg-[var(--color-surface)] px-2.5 text-[12px] font-medium text-[var(--color-text-primary)] shadow-sm transition-colors hover:bg-[var(--color-surface-hover)] disabled:cursor-not-allowed disabled:opacity-55"
+            title="打开 Word 文档"
+          >
+            {busyAction === 'open' ? '打开中' : '打开'}
+          </button>
+        </div>
+      </div>
+
+      {(actionError || hasPreviewFallback) && (
+        <div className={`shrink-0 border-b px-4 py-2 text-[12px] ${
+          actionError
+            ? 'border-[var(--color-error)]/20 bg-[var(--color-error-container)]/28 text-[var(--color-error)]'
+            : 'border-[var(--color-border)]/50 bg-[var(--color-surface-container-low)] text-[var(--color-text-tertiary)]'
+        }`}>
+          {actionError || '无法读取完整文档文件，当前显示对话中保存的预览内容。'}
+        </div>
+      )}
+
+      <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden bg-[var(--color-surface-container-low)] py-8">
+        {loading && !preview ? (
+          <PanelHint text="正在加载文档预览..." />
+        ) : blocks.length > 0 ? (
+          <div
+            className="min-w-0"
+            style={{
+              height: pageLayout.scaledHeight,
+              paddingLeft: pageLayout.leftOffset,
+            }}
+          >
+            <div
+              className="min-h-[980px] w-[760px] origin-top-left border border-[var(--color-border)] bg-[var(--color-surface)] px-[88px] py-[74px] text-[var(--color-text-primary)] shadow-[0_1px_5px_rgba(15,23,42,0.14)]"
+              style={{
+                transform: `scale(${pageLayout.scale})`,
+                transformOrigin: 'top left',
+              }}
+            >
+              <div className="space-y-4 text-[15px] leading-7 sm:text-[16px] sm:leading-8">
+                {blocks.map((block, index) => renderDocumentPreviewBlock(block, index))}
+              </div>
+              <div className="mt-[min(28vh,340px)] text-center text-[11px] text-[var(--color-text-tertiary)]">{document.title}</div>
+            </div>
+          </div>
+        ) : (
+          <PanelHint text={previewError || '这个文档暂时没有可显示的预览内容。'} />
+        )}
+      </div>
+    </div>
+  )
+}
+
+function toDocumentPreviewError(error: unknown): string {
+  if (error instanceof Error) {
+    if (/Document not found/i.test(error.message)) {
+      return '找不到这个文档文件，可能是旧会话文档目录已变化或文件已被删除。'
+    }
+    return error.message.replace(/^API error \d+:\s*/i, '')
+  }
+  return String(error)
+}
+
+function ensureDocxPath(path: string): string {
+  return /\.docx$/i.test(path) ? path : `${path}.docx`
+}
+
+async function downloadDocumentBlob(document: DocumentArtifactMetadata): Promise<void> {
+  const response = await fetch(documentsApi.fileUrl(document), { cache: 'no-store' })
+  if (!response.ok) {
+    const errorText = await response.text().catch(() => '')
+    throw new Error(errorText || `文档下载失败：${response.status}`)
+  }
+
+  const blob = await response.blob()
+  const url = URL.createObjectURL(blob)
+  const link = window.document.createElement('a')
+  link.href = url
+  link.download = document.fileName
+  link.rel = 'noopener'
+  window.document.body.appendChild(link)
+  link.click()
+  link.remove()
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+function renderDocumentPreviewBlock(block: DocumentPreviewBlock, index: number) {
+  switch (block.kind) {
+    case 'heading':
+      return (
+        <h3 key={index} className={`${block.level <= 1 ? 'text-[20px]' : 'text-[16px]'} m-0 pt-2 font-semibold text-[var(--color-text-primary)]`}>
+          {block.text}
+        </h3>
+      )
+    case 'quote':
+      return (
+        <blockquote key={index} className="m-0 border-l-2 border-[var(--color-brand)]/60 pl-3 text-[var(--color-text-secondary)]">
+          {block.text}
+        </blockquote>
+      )
+    case 'list_item':
+      return (
+        <div key={index} className="flex gap-2">
+          <span className="shrink-0 text-[var(--color-text-tertiary)]">{block.ordered ? `${block.index}.` : '-'}</span>
+          <span>{block.text}</span>
+        </div>
+      )
+    case 'table':
+      return (
+        <div key={index} className="overflow-x-auto rounded-md border border-[var(--color-border)]/55">
+          <table className="min-w-full border-collapse text-left text-[13px]">
+            <tbody>
+              {block.rows.map((row, rowIndex) => (
+                <tr key={rowIndex} className={rowIndex < block.headerRows ? 'bg-[var(--color-surface-container-low)]' : ''}>
+                  {row.map((cell, cellIndex) => (
+                    <td key={cellIndex} className="border-b border-r border-[var(--color-border)]/40 px-3 py-2 last:border-r-0">
+                      {cell}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )
+    case 'paragraph':
+    default:
+      return <p key={index} className="m-0 whitespace-pre-wrap">{block.text}</p>
+  }
 }
 
 function OverviewContent({ sessionId, onSelectFile }: { sessionId: string; onSelectFile: (path: string) => void }) {

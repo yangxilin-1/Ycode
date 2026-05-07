@@ -15,6 +15,11 @@
 import { sessionService } from '../services/sessionService.js'
 import { ApiError, errorResponse } from '../middleware/errorHandler.js'
 import { getDesktopSlashCommands } from '../runtime/DesktopSlashCommands.js'
+import {
+  executeSessionRewind,
+  previewSessionRewind,
+  type RewindTargetSelector,
+} from '../services/sessionRewindService.js'
 import * as fs from 'node:fs/promises'
 import * as path from 'node:path'
 
@@ -81,6 +86,16 @@ export async function handleSessionsApi(
         )
       }
       return await getSessionSlashCommands(sessionId)
+    }
+
+    if (subResource === 'rewind') {
+      if (req.method !== 'POST') {
+        return Response.json(
+          { error: 'METHOD_NOT_ALLOWED', message: `Method ${req.method} not allowed` },
+          { status: 405 }
+        )
+      }
+      return await rewindSession(req, sessionId)
     }
 
     if (subResource === 'workspace') {
@@ -176,6 +191,33 @@ async function createSession(req: Request): Promise<Response> {
 async function deleteSession(sessionId: string): Promise<Response> {
   await sessionService.deleteSession(sessionId)
   return Response.json({ ok: true })
+}
+
+async function rewindSession(req: Request, sessionId: string): Promise<Response> {
+  let rawBody: unknown
+  try {
+    rawBody = await req.json()
+  } catch {
+    throw ApiError.badRequest('Invalid JSON body')
+  }
+  if (!rawBody || typeof rawBody !== 'object' || Array.isArray(rawBody)) {
+    throw ApiError.badRequest('JSON body must be an object')
+  }
+
+  const body = rawBody as RewindTargetSelector & { dryRun?: boolean }
+
+  if (
+    (typeof body.targetUserMessageId !== 'string' || body.targetUserMessageId.length === 0) &&
+    !Number.isInteger(body.userMessageIndex)
+  ) {
+    throw ApiError.badRequest('targetUserMessageId (string) or userMessageIndex (integer) is required')
+  }
+
+  const result = body.dryRun
+    ? await previewSessionRewind(sessionId, body)
+    : await executeSessionRewind(sessionId, body)
+
+  return Response.json(result)
 }
 
 async function getSessionSlashCommands(sessionId: string): Promise<Response> {

@@ -30,6 +30,10 @@ function resolveServerOptions() {
   const port = Number.parseInt(portArg || process.env.SERVER_PORT || '3456', 10)
   const host = readArgValue('--host') || process.env.SERVER_HOST || '127.0.0.1'
   const authRequired = hasArgFlag('--auth-required')
+  const appRoot = readArgValue('--app-root')
+  if (appRoot && !process.env.YCODE_APP_ROOT) {
+    process.env.YCODE_APP_ROOT = appRoot
+  }
 
   return { port, host, authRequired }
 }

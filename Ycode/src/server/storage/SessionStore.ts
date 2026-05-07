@@ -25,6 +25,10 @@ export class SessionStore {
     return path.join(this.getConfigDir(), 'projects')
   }
 
+  getFileCheckpointsDir(sessionId: string): string {
+    return path.join(this.getConfigDir(), 'file-checkpoints', sessionId)
+  }
+
   /**
    * Sanitize a path the same way the shared session storage does.
    * This must remain Windows-safe, so reserved characters such as ':' are normalized too.

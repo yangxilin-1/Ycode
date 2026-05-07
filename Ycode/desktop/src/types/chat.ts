@@ -65,6 +65,37 @@ export type ToolResultMetadata = {
   taskId?: string
   outputFile?: string
   status?: string
+  document?: DocumentArtifactMetadata
+}
+
+export type DocumentArtifactMetadata = {
+  id: string
+  title: string
+  documentType: string
+  fileName: string
+  filePath: string
+  mediaType: string
+  contentUrl: string
+  previewUrl: string
+  openUrl: string
+  revealUrl: string
+  bytes: number
+  charCount: number
+  previewText: string
+  createdAt: string
+}
+
+export type DocumentPreviewBlock =
+  | { kind: 'heading'; level: number; text: string }
+  | { kind: 'paragraph'; text: string }
+  | { kind: 'quote'; text: string }
+  | { kind: 'list_item'; ordered: boolean; index: number; text: string }
+  | { kind: 'table'; rows: string[][]; headerRows: number }
+
+export type DocumentArtifactPreview = {
+  document: DocumentArtifactMetadata
+  blocks: DocumentPreviewBlock[]
+  plainText: string
 }
 
 export type PatchAuditMetadata = {
@@ -104,7 +135,7 @@ export type ServerMessage =
   | { type: 'message_complete'; usage: TokenUsage }
   | { type: 'thinking'; text: string }
   | { type: 'status'; state: ChatState; verb?: string; elapsed?: number; tokens?: number }
-  | { type: 'error'; message: string; code: string; retryable?: boolean }
+  | { type: 'error'; message: string; code: string; retryable?: boolean; detail?: string }
   | { type: 'system_notification'; subtype: string; message?: string; data?: unknown }
   | { type: 'pong' }
   | { type: 'team_update'; teamName: string; members: TeamMemberStatus[] }
@@ -213,5 +244,5 @@ export type UIMessage =
       description?: string
       timestamp: number
     }
-  | { id: string; type: 'error'; message: string; code: string; timestamp: number }
+  | { id: string; type: 'error'; message: string; code: string; timestamp: number; detail?: string }
   | { id: string; type: 'task_summary'; tasks: TaskSummaryItem[]; timestamp: number }

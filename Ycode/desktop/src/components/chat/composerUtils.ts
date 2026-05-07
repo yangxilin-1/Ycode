@@ -229,7 +229,7 @@ export function replaceAtToken(
   const cleanLabel = label.trim()
   if (!cleanLabel) return null
 
-  const token = cleanLabel.startsWith('@') ? cleanLabel : `@ ${cleanLabel}`
+  const token = cleanLabel.startsWith('@') ? cleanLabel : `@${cleanLabel}`
   const suffix = options?.trailingSpace === false ? '' : ' '
   const before = value.slice(0, trigger.start)
   const after = value.slice(cursorPos)

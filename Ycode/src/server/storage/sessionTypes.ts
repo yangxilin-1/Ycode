@@ -36,6 +36,22 @@ export type MessageEntry = {
   isSidechain?: boolean
 }
 
+export type FileCheckpointEntry = {
+  path: string
+  existed: boolean
+  backupFileName: string | null
+  mode?: number
+  size?: number
+}
+
+export type FileCheckpoint = {
+  messageId: string
+  toolUseId?: string
+  workDir: string
+  files: FileCheckpointEntry[]
+  timestamp: string
+}
+
 export type RawSessionEntry = {
   type?: string
   uuid?: string

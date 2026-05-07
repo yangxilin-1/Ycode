@@ -76,8 +76,8 @@ describe('composerUtils', () => {
   it('finds and replaces @ mention tokens', () => {
     expect(findAtTrigger('@Com', 4)).toEqual({ start: 0, filter: 'Com' })
     expect(replaceAtToken('@Com', 4, 'Computer Use')).toEqual({
-      value: '@ Computer Use ',
-      cursorPos: 15,
+      value: '@Computer Use ',
+      cursorPos: 14,
     })
   })
 })

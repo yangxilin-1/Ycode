@@ -121,6 +121,87 @@ describe('ProviderAdapter', () => {
     expect(capturedHeaders?.['x-api-key']).toBeUndefined()
   })
 
+  test('uses custom provider URL as the complete request endpoint', async () => {
+    let capturedUrl = ''
+    globalThis.fetch = async (url) => {
+      capturedUrl = String(url)
+      const encoder = new TextEncoder()
+      return new Response(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(
+              encoder.encode('event: message_stop\ndata: {}\n\n'),
+            )
+            controller.close()
+          },
+        }),
+        { status: 200 },
+      )
+    }
+
+    const adapter = new ProviderAdapter()
+    const snapshot: RuntimeProviderSnapshot = {
+      providerId: 'custom-provider',
+      providerName: 'Custom Provider',
+      apiFormat: 'openai_chat',
+      baseUrl: 'https://example.invalid/custom/chat',
+      baseUrlMode: 'endpoint',
+      model: 'custom-model',
+      auth: { type: 'api-key', value: 'sk-test' },
+      createdAt: new Date().toISOString(),
+    }
+    const request: ChatModelRequest = {
+      model: 'placeholder',
+      messages: [{ role: 'user', content: 'hello' }],
+      max_tokens: 100,
+    }
+
+    const stream = adapter.stream(request, snapshot, new AbortController().signal)
+    await stream.next()
+
+    expect(capturedUrl).toBe('https://example.invalid/custom/chat')
+  })
+
+  test('appends the API path for non-custom base URL providers', async () => {
+    let capturedUrl = ''
+    globalThis.fetch = async (url) => {
+      capturedUrl = String(url)
+      const encoder = new TextEncoder()
+      return new Response(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(
+              encoder.encode('event: message_stop\ndata: {}\n\n'),
+            )
+            controller.close()
+          },
+        }),
+        { status: 200 },
+      )
+    }
+
+    const adapter = new ProviderAdapter()
+    const snapshot: RuntimeProviderSnapshot = {
+      providerId: 'openai',
+      providerName: 'OpenAI',
+      apiFormat: 'openai_chat',
+      baseUrl: 'https://api.openai.com',
+      model: 'gpt-test',
+      auth: { type: 'api-key', value: 'sk-test' },
+      createdAt: new Date().toISOString(),
+    }
+    const request: ChatModelRequest = {
+      model: 'placeholder',
+      messages: [{ role: 'user', content: 'hello' }],
+      max_tokens: 100,
+    }
+
+    const stream = adapter.stream(request, snapshot, new AbortController().signal)
+    await stream.next()
+
+    expect(capturedUrl).toBe('https://api.openai.com/v1/chat/completions')
+  })
+
   test('classifies invalid model HTTP errors before they reach the desktop UI', async () => {
     globalThis.fetch = async () =>
       new Response(

@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { MessageList, buildRenderModel } from './MessageList'
+import { MessageList, buildDisplayItems, buildRenderModel } from './MessageList'
 import { useChatStore } from '../../stores/chatStore'
 import { useTabStore } from '../../stores/tabStore'
+import { useUIStore } from '../../stores/uiStore'
 import type { UIMessage } from '../../types/chat'
 import type { PerSessionState } from '../../stores/chatStore'
 
@@ -32,8 +33,17 @@ function makeSessionState(overrides: Partial<PerSessionState> = {}): PerSessionS
 
 describe('MessageList nested tool calls', () => {
   beforeEach(() => {
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
     useTabStore.setState({ activeTabId: ACTIVE_TAB, tabs: [{ sessionId: ACTIVE_TAB, title: 'Test', type: 'session' as const, status: 'idle' }] })
     useChatStore.setState({ sessions: { [ACTIVE_TAB]: makeSessionState() } })
+    useUIStore.setState({
+      activeWorkspacePanel: null,
+      activeWorkspacePanels: [],
+      terminalOpen: false,
+      activeDocumentPreview: null,
+      toasts: [],
+    })
   })
 
   it('renders sub-agent tool calls inline beneath the parent agent tool call', () => {
@@ -333,6 +343,177 @@ describe('MessageList nested tool calls', () => {
     expect(writeText).not.toHaveBeenCalledWith(
       '先看 runtime 和服务端入口。\n再看 desktop 前后端边界。'
     )
+  })
+
+  it('promotes generated documents into final artifact cards', () => {
+    const document = {
+      id: '11111111-1111-4111-8111-111111111111',
+      title: '夏日印象',
+      documentType: 'essay',
+      fileName: '夏日印象.docx',
+      filePath: 'C:/Ycode/Ycode Documents/11111111-1111-4111-8111-111111111111.docx',
+      mediaType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      contentUrl: '/api/documents/11111111-1111-4111-8111-111111111111/file',
+      previewUrl: '/api/documents/11111111-1111-4111-8111-111111111111/preview',
+      openUrl: '/api/documents/11111111-1111-4111-8111-111111111111/open',
+      revealUrl: '/api/documents/11111111-1111-4111-8111-111111111111/reveal',
+      bytes: 15400,
+      charCount: 630,
+      previewText: '夏日印象 夏天，是一个充满活力的季节。',
+      createdAt: '2026-05-06T00:00:00.000Z',
+    }
+    const messages: UIMessage[] = [
+      {
+        id: 'tool-doc',
+        type: 'tool_use',
+        toolName: 'write_document',
+        toolUseId: 'doc-1',
+        input: { title: '夏日印象' },
+        timestamp: 1,
+      },
+      {
+        id: 'result-doc',
+        type: 'tool_result',
+        toolUseId: 'doc-1',
+        content: '已生成 Word 文档《夏日印象》。',
+        isError: false,
+        timestamp: 2,
+        metadata: { document },
+      },
+      {
+        id: 'assistant',
+        type: 'assistant_text',
+        content: '我已经生成好了。',
+        timestamp: 3,
+      },
+    ]
+
+    const { renderItems, toolResultMap } = buildRenderModel(messages)
+    const displayItems = buildDisplayItems(renderItems, 'idle', toolResultMap)
+
+    expect(displayItems.some((item) => item.kind === 'document_artifact' && item.document.title === '夏日印象')).toBe(true)
+  })
+
+  it('opens generated document cards in the workspace preview panel', () => {
+    const document = {
+      id: '11111111-1111-4111-8111-111111111111',
+      title: '夏日印象',
+      documentType: 'essay',
+      fileName: '夏日印象.docx',
+      filePath: 'C:/Ycode/Ycode Documents/11111111-1111-4111-8111-111111111111.docx',
+      mediaType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      contentUrl: '/api/documents/11111111-1111-4111-8111-111111111111/file',
+      previewUrl: '/api/documents/11111111-1111-4111-8111-111111111111/preview',
+      openUrl: '/api/documents/11111111-1111-4111-8111-111111111111/open',
+      revealUrl: '/api/documents/11111111-1111-4111-8111-111111111111/reveal',
+      bytes: 15400,
+      charCount: 630,
+      previewText: '夏日印象 夏天，是一个充满活力的季节。',
+      createdAt: '2026-05-06T00:00:00.000Z',
+    }
+
+    useChatStore.setState({
+      sessions: {
+        [ACTIVE_TAB]: makeSessionState({
+          messages: [
+            {
+              id: 'tool-doc',
+              type: 'tool_use',
+              toolName: 'write_document',
+              toolUseId: 'doc-1',
+              input: { title: '夏日印象' },
+              timestamp: 1,
+            },
+            {
+              id: 'result-doc',
+              type: 'tool_result',
+              toolUseId: 'doc-1',
+              content: '已生成 Word 文档《夏日印象》。',
+              isError: false,
+              timestamp: 2,
+              metadata: { document },
+            },
+            {
+              id: 'assistant',
+              type: 'assistant_text',
+              content: '我已经生成好了。',
+              timestamp: 3,
+            },
+          ],
+        }),
+      },
+    })
+
+    render(<MessageList />)
+
+    fireEvent.click(screen.getByRole('button', { name: '预览 夏日印象.docx' }))
+
+    const state = useUIStore.getState()
+    expect(state.activeDocumentPreview?.id).toBe(document.id)
+    expect(state.activeWorkspacePanels).toContain('preview')
+    expect(state.activeWorkspacePanel).toBe('preview')
+  })
+
+  it('hides duplicate document links when an artifact card is present', () => {
+    const document = {
+      id: '11111111-1111-4111-8111-111111111111',
+      title: '春天的画卷',
+      documentType: 'essay',
+      fileName: '春天的画卷.docx',
+      filePath: 'C:/Ycode/Ycode Documents/春天的画卷.docx',
+      mediaType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      contentUrl: '/api/documents/11111111-1111-4111-8111-111111111111/file',
+      previewUrl: '/api/documents/11111111-1111-4111-8111-111111111111/preview',
+      openUrl: '/api/documents/11111111-1111-4111-8111-111111111111/open',
+      revealUrl: '/api/documents/11111111-1111-4111-8111-111111111111/reveal',
+      bytes: 15400,
+      charCount: 630,
+      previewText: '春天的画卷 春天来了。',
+      createdAt: '2026-05-06T00:00:00.000Z',
+    }
+
+    useChatStore.setState({
+      sessions: {
+        [ACTIVE_TAB]: makeSessionState({
+          messages: [
+            {
+              id: 'tool-doc',
+              type: 'tool_use',
+              toolName: 'write_document',
+              toolUseId: 'doc-1',
+              input: { title: '春天的画卷' },
+              timestamp: 1,
+            },
+            {
+              id: 'result-doc',
+              type: 'tool_result',
+              toolUseId: 'doc-1',
+              content: '已生成 Word 文档《春天的画卷》。',
+              isError: false,
+              timestamp: 2,
+              metadata: { document },
+            },
+            {
+              id: 'assistant',
+              type: 'assistant_text',
+              content: [
+                '文档已经生成好了。',
+                '您可以点击下方的文档卡片进行预览或下载：',
+                '春天的画卷.docx',
+              ].join('\n'),
+              timestamp: 3,
+            },
+          ],
+        }),
+      },
+    })
+
+    render(<MessageList />)
+
+    expect(screen.getByText('文档已经生成好了。')).toBeTruthy()
+    expect(screen.queryByText('您可以点击下方的文档卡片进行预览或下载：')).toBeNull()
+    expect(screen.getByRole('button', { name: '预览 春天的画卷.docx' })).toBeTruthy()
+    expect(screen.getAllByText('春天的画卷.docx')).toHaveLength(1)
   })
 
   it('hides raw think tags from assistant text and compact process notes', () => {
@@ -812,5 +993,131 @@ describe('MessageList nested tool calls', () => {
     expect(screen.getByText('The selected model is not available. Choose a supported model in Settings and try again.')).toBeTruthy()
     expect(screen.queryByText(/Provider request failed/)).toBeNull()
     expect(screen.queryByText(/INVALID_MODEL_ID/)).toBeNull()
+  })
+
+  it('shows upstream provider detail for generic provider request failures', () => {
+    useChatStore.setState({
+      sessions: {
+        [ACTIVE_TAB]: makeSessionState({
+          messages: [
+            {
+              id: 'error-provider',
+              type: 'error',
+              code: 'PROVIDER_REQUEST_FAILED',
+              message: 'Provider request failed (400). Invalid request body.',
+              detail: [
+                'Request URL: https://ark.cn-beijing.volces.com/api/v3/responses',
+                'HTTP status: 400',
+                'Provider response: {"error":{"message":"invalid tools"}}',
+              ].join('\n'),
+              timestamp: 1,
+            },
+          ],
+        }),
+      },
+    })
+
+    render(<MessageList />)
+
+    expect(screen.getByText('The model provider request failed. Check the selected model, API URL, and key, then try again.')).toBeTruthy()
+    expect(screen.getByText(/Request URL: https:\/\/ark\.cn-beijing\.volces\.com\/api\/v3\/responses/)).toBeTruthy()
+    expect(screen.getByText(/invalid tools/)).toBeTruthy()
+  })
+
+  it('previews and executes session rewind from a user message action', async () => {
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      const body = init?.body ? JSON.parse(String(init.body)) as Record<string, unknown> : {}
+      if (url.endsWith('/api/sessions/active-tab/rewind')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            target: {
+              targetUserMessageId: body.targetUserMessageId,
+              userMessageIndex: body.userMessageIndex,
+              userMessageCount: 1,
+            },
+            conversation: {
+              messagesRemoved: 2,
+              ...(body.dryRun ? {} : { removedMessageIds: ['user-1', 'assistant-1'] }),
+            },
+            code: {
+              available: true,
+              filesChanged: ['src/app.ts'],
+              insertions: 1,
+              deletions: 2,
+            },
+          }),
+        } as Response
+      }
+
+      if (url.endsWith('/api/sessions/active-tab/messages')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ messages: [] }),
+        } as Response
+      }
+
+      throw new Error(`Unexpected fetch ${url}`)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    useChatStore.setState({
+      sessions: {
+        [ACTIVE_TAB]: makeSessionState({
+          messages: [
+            {
+              id: 'user-1',
+              type: 'user_text',
+              content: 'change the file',
+              timestamp: 1,
+            },
+            {
+              id: 'assistant-1',
+              type: 'assistant_text',
+              content: 'done',
+              timestamp: 2,
+            },
+          ],
+        }),
+      },
+    })
+
+    render(<MessageList />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Rewind to here' }))
+
+    const dialog = await screen.findByRole('dialog')
+    await waitFor(() => {
+      expect(within(dialog).getByText('src/app.ts')).toBeTruthy()
+    })
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Rewind' }))
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.stringContaining('/api/sessions/active-tab/messages'),
+        expect.objectContaining({ method: 'GET' }),
+      )
+    })
+
+    const rewindCalls = fetchMock.mock.calls
+      .filter(([url]) => String(url).endsWith('/api/sessions/active-tab/rewind'))
+      .map(([, init]) => JSON.parse(String((init as RequestInit).body)) as Record<string, unknown>)
+    expect(rewindCalls).toEqual([
+      expect.objectContaining({
+        targetUserMessageId: 'user-1',
+        userMessageIndex: 0,
+        expectedContent: 'change the file',
+        dryRun: true,
+      }),
+      expect.objectContaining({
+        targetUserMessageId: 'user-1',
+        userMessageIndex: 0,
+        expectedContent: 'change the file',
+      }),
+    ])
+    expect(useUIStore.getState().toasts.some((toast) => toast.type === 'success')).toBe(true)
   })
 })

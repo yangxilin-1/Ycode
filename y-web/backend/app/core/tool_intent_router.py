@@ -241,14 +241,13 @@ def route_tools(user_input: str, **_kwargs) -> ToolRoutingResult:
     if _is_pure_code(text):
         return ToolRoutingResult(mode=ToolRouteMode.NONE, reason="代码生成/调试")
 
-    # ── 其余所有场景：默认把工具交给 LLM，由模型自行判断是否需要搜索 ──
-    hints = _generate_soft_hints(text, followup_search_topic=followup_search_topic)
+    # ── 其余所有场景：默认普通对话，不启用工具，保持真流式输出 ──
     return ToolRoutingResult(
-        mode=ToolRouteMode.ALL,
-        hints=hints,
-        default_search=True,
+        mode=ToolRouteMode.NONE,
+        hints=[],
+        default_search=False,
         prefetch=[],
-        reason="默认交给 LLM 判断是否需要工具",
+        reason="默认普通对话，不启用工具",
     )
 
 

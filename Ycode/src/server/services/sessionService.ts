@@ -19,6 +19,7 @@ import {
   type TranscriptStore,
 } from '../storage/TranscriptStore.js'
 import type {
+  FileCheckpoint,
   MessageEntry,
   RawSessionEntry,
   SessionDetail,
@@ -197,6 +198,57 @@ export class SessionService {
       data,
       message,
     )
+  }
+
+  getFileCheckpointsDir(sessionId: string): string {
+    return this.sessions.getFileCheckpointsDir(sessionId)
+  }
+
+  async appendFileCheckpoint(
+    sessionId: string,
+    checkpoint: FileCheckpoint,
+  ): Promise<void> {
+    const found = await this.sessions.findSessionFile(sessionId)
+    if (!found) return
+    await this.transcripts.appendFileCheckpoint(found.filePath, checkpoint)
+  }
+
+  async getSessionFileCheckpoints(sessionId: string): Promise<FileCheckpoint[]> {
+    const found = await this.sessions.findSessionFile(sessionId)
+    if (!found) {
+      throw ApiError.notFound(`Session not found: ${sessionId}`)
+    }
+
+    const entries = await this.transcripts.readEntries(found.filePath)
+    return this.transcripts.extractFileCheckpoints(entries)
+  }
+
+  async trimSessionMessagesFrom(
+    sessionId: string,
+    startMessageId: string,
+  ): Promise<{ removedCount: number; removedMessageIds: string[] }> {
+    const found = await this.sessions.findSessionFile(sessionId)
+    if (!found) {
+      throw ApiError.notFound(`Session not found: ${sessionId}`)
+    }
+
+    const entries = await this.transcripts.readEntries(found.filePath)
+    let result: {
+      entries: RawSessionEntry[]
+      removedCount: number
+      removedMessageIds: string[]
+    }
+    try {
+      result = this.transcripts.trimEntriesFromMessage(entries, startMessageId)
+    } catch (error) {
+      throw ApiError.badRequest(error instanceof Error ? error.message : String(error))
+    }
+
+    await this.transcripts.writeEntries(found.filePath, result.entries)
+    return {
+      removedCount: result.removedCount,
+      removedMessageIds: result.removedMessageIds,
+    }
   }
 
   async getSessionWorkDir(sessionId: string): Promise<string | null> {

@@ -6,10 +6,11 @@ import { sanitizeAssistantText } from './sanitizeAssistantText'
 type Props = {
   content: string
   isStreaming?: boolean
+  hideDocumentArtifactHints?: boolean
 }
 
-export function AssistantMessage({ content, isStreaming }: Props) {
-  const displayContent = sanitizeAssistantText(content)
+export function AssistantMessage({ content, isStreaming, hideDocumentArtifactHints }: Props) {
+  const displayContent = sanitizeAssistantText(content, { hideDocumentArtifactHints })
   if (!displayContent) return null
 
   return (

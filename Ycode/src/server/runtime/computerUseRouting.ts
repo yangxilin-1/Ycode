@@ -3,7 +3,7 @@ import type { ToolDefinition } from './ToolRuntime.js'
 const COMPUTER_USE_DIRECTIVE_PATTERN = /[@＠]\s*computer[\s_-]*use\b/i
 
 const COMPUTER_USE_ROUTING_HINT = [
-  'The user explicitly selected @ Computer Use for this turn.',
+  'The user explicitly selected @Computer Use for this turn.',
   'Use the Computer Use tools for local desktop or application control.',
   'First call request_access for every application needed for the task with a short user-facing reason.',
   'After access is granted, complete the requested desktop action; do not stop after merely opening the app.',
@@ -22,11 +22,15 @@ export type ComputerUseRouting = {
   forceInitialToolChoice?: { type: 'tool'; name: string }
 }
 
+export function hasComputerUseDirective(content: string): boolean {
+  return COMPUTER_USE_DIRECTIVE_PATTERN.test(content)
+}
+
 export function resolveComputerUseRouting(
   content: string,
   toolDefinitions: ToolDefinition[],
 ): ComputerUseRouting | null {
-  if (!COMPUTER_USE_DIRECTIVE_PATTERN.test(content)) return null
+  if (!hasComputerUseDirective(content)) return null
   if (!toolDefinitions.some((tool) => tool.name === 'request_access')) return null
 
   return {

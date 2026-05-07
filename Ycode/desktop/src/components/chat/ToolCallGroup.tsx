@@ -45,6 +45,7 @@ const TOOL_VERBS: Record<string, (count: number, t: (key: TranslationKey, params
   get_weather: (_n, t) => t('toolGroup.checkedWeather'),
   calculate: (_n, t) => t('toolGroup.calculated'),
   get_current_time: (_n, t) => t('toolGroup.checkedTime'),
+  write_document: (_n, t) => t('toolGroup.generatedDocument'),
 }
 
 function generateSummary(toolCalls: ToolCall[], t: (key: TranslationKey, params?: Record<string, string | number>) => string): string {

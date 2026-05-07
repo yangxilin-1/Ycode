@@ -36,6 +36,13 @@ export type OpenAITool = {
   }
 }
 
+export type OpenAIResponsesTool = {
+  type: 'function'
+  name: string
+  description?: string
+  parameters?: Record<string, unknown>
+}
+
 export type OpenAIChatRequest = {
   model: string
   messages: OpenAIChatMessage[]
@@ -101,10 +108,16 @@ export type OpenAIChatStreamChunk = {
 
 // ─── OpenAI Responses API ───────────────────────────────────
 
+export type OpenAIResponsesContentPart =
+  | { type: 'input_text'; text: string }
+  | { type: 'input_image'; image_url: string; detail?: string }
+  | { type: 'output_text'; text: string }
+  | { type: 'refusal'; refusal: string }
+
 export type OpenAIResponsesInputItem =
-  | { type: 'message'; role: 'user' | 'assistant' | 'system'; content: string | OpenAIChatContentPart[] }
-  | { type: 'function_call'; call_id: string; name: string; arguments: string }
-  | { type: 'function_call_output'; call_id: string; output: string }
+  | { type?: 'message'; role: 'user' | 'assistant' | 'system'; content: string | OpenAIResponsesContentPart[]; status?: 'completed' | 'in_progress' | 'incomplete' }
+  | { type: 'function_call'; call_id: string; name: string; arguments: string; status?: 'completed' | 'in_progress' | 'incomplete' }
+  | { type: 'function_call_output'; call_id: string; output: string; status?: 'completed' | 'in_progress' | 'incomplete' }
 
 export type OpenAIResponsesRequest = {
   model: string
@@ -114,7 +127,7 @@ export type OpenAIResponsesRequest = {
   temperature?: number
   top_p?: number
   stream?: boolean
-  tools?: OpenAITool[]
+  tools?: OpenAIResponsesTool[]
   tool_choice?: unknown
   reasoning?: { effort?: 'low' | 'medium' | 'high' }
 }

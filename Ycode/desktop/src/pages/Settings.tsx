@@ -538,6 +538,7 @@ function ProviderFormModal({ open, onClose, mode, provider }: ProviderFormProps)
   }
 
   const isCustom = selectedPreset.id === 'custom'
+  const baseUrlMode = isCustom ? 'endpoint' as const : 'base' as const
   const providerName = isCustom ? name.trim() : selectedPreset.name
   const canSubmit = providerName && baseUrl.trim() && (mode === 'edit' || apiKey.trim()) && normalizedModels.main && (!showSettingsJson || !settingsJsonError)
 
@@ -607,7 +608,13 @@ function ProviderFormModal({ open, onClose, mode, provider }: ProviderFormProps)
         })
       } else {
         if (!apiKey.trim()) return
-        result = await testConfig({ baseUrl: baseUrl.trim(), apiKey: apiKey.trim(), modelId: normalizedModels.main, apiFormat })
+        result = await testConfig({
+          baseUrl: baseUrl.trim(),
+          apiKey: apiKey.trim(),
+          modelId: normalizedModels.main,
+          apiFormat,
+          baseUrlMode,
+        })
       }
       setTestResult(result)
     } catch {
@@ -847,6 +854,11 @@ function ProviderFormModal({ open, onClose, mode, provider }: ProviderFormProps)
                   ? t('settings.providers.connectivityOk', { latency: String(testResult.connectivity.latencyMs) })
                   : t('settings.providers.connectivityFailed', { error: testResult.connectivity.error || '' })}
               </span>
+              {testResult.connectivity.requestUrl && (
+                <span className="max-w-[420px] truncate text-[11px] text-[var(--color-text-tertiary)]">
+                  {testResult.connectivity.requestUrl}
+                </span>
+              )}
               {testResult.proxy && (
                 <span className={`text-xs ${testResult.proxy.success ? 'text-[var(--color-success)]' : 'text-[var(--color-error)]'}`}>
                   {testResult.proxy.success

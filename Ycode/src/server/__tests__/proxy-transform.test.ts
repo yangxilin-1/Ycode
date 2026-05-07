@@ -331,7 +331,49 @@ describe('anthropicToOpenaiResponses', () => {
     expect(result.model).toBe('gpt-4o')
     expect(result.instructions).toBe('Be helpful')
     expect(result.max_output_tokens).toBeUndefined()
-    expect(result.input).toEqual([{ type: 'message', role: 'user', content: 'Hello' }])
+    expect(result.input).toEqual([{
+      type: 'message',
+      role: 'user',
+      content: [{ type: 'input_text', text: 'Hello' }],
+      status: 'completed',
+    }])
+  })
+
+  test('tools conversion uses Responses function tool shape', () => {
+    const req: AnthropicRequest = {
+      model: 'gpt-4o',
+      max_tokens: 100,
+      messages: [{ role: 'user', content: 'Hi' }],
+      tools: [{
+        name: 'get_weather',
+        description: 'Get weather',
+        input_schema: { type: 'object', properties: { city: { type: 'string' } } },
+      }],
+      tool_choice: { type: 'tool', name: 'get_weather' },
+    }
+    const result = anthropicToOpenaiResponses(req)
+    expect(result.tools).toEqual([{
+      type: 'function',
+      name: 'get_weather',
+      description: 'Get weather',
+      parameters: { type: 'object', properties: { city: { type: 'string' } } },
+    }])
+    expect(result.tool_choice).toEqual({ type: 'function', name: 'get_weather' })
+  })
+
+  test('assistant text history uses output_text content parts', () => {
+    const req: AnthropicRequest = {
+      model: 'gpt-4o',
+      max_tokens: 100,
+      messages: [{ role: 'assistant', content: [{ type: 'text', text: 'Previous answer' }] }],
+    }
+    const result = anthropicToOpenaiResponses(req)
+    expect(result.input).toEqual([{
+      type: 'message',
+      role: 'assistant',
+      content: [{ type: 'output_text', text: 'Previous answer' }],
+      status: 'completed',
+    }])
   })
 
   test('tool_use lifted to function_call', () => {
@@ -373,6 +415,31 @@ describe('anthropicToOpenaiResponses', () => {
       expect(fco.call_id).toBe('tc_1')
       expect(fco.output).toBe('found it')
     }
+  })
+
+  test('all Responses input items include completed status for Ark compatibility', () => {
+    const req: AnthropicRequest = {
+      model: 'gpt-4o',
+      max_tokens: 100,
+      messages: [
+        { role: 'user', content: 'Hi' },
+        {
+          role: 'assistant',
+          content: [
+            { type: 'text', text: 'Let me write it.' },
+            { type: 'tool_use', id: 'tc_1', name: 'write_document', input: { title: 'spring' } },
+          ],
+        },
+        {
+          role: 'user',
+          content: [
+            { type: 'tool_result', tool_use_id: 'tc_1', content: 'created' },
+          ],
+        },
+      ],
+    }
+    const result = anthropicToOpenaiResponses(req)
+    expect(result.input.every((item) => item.status === 'completed')).toBe(true)
   })
 
   test('thinking → reasoning', () => {

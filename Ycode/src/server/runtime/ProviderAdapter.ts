@@ -183,6 +183,7 @@ export class ProviderAdapter {
       providerName: provider.name,
       apiFormat: provider.apiFormat ?? 'anthropic',
       baseUrl: normalizeBaseUrl(provider.baseUrl),
+      baseUrlMode: provider.presetId === 'custom' ? 'endpoint' : 'base',
       model: normalizeModelId(modelOverride || provider.models.main),
       auth: { type: 'api-key', value: provider.apiKey },
       apiTimeoutMs: resolveApiTimeoutMs(env),
@@ -203,21 +204,21 @@ export class ProviderAdapter {
     let payload: unknown
 
     if (snapshot.apiFormat === 'openai_chat') {
-      url = `${baseUrl}/v1/chat/completions`
+      url = resolveProviderRequestUrl(baseUrl, '/v1/chat/completions', snapshot)
       headers = {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${snapshot.auth.value}`,
       }
       payload = anthropicToOpenaiChat(body)
     } else if (snapshot.apiFormat === 'openai_responses') {
-      url = `${baseUrl}/v1/responses`
+      url = resolveProviderRequestUrl(baseUrl, '/v1/responses', snapshot)
       headers = {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${snapshot.auth.value}`,
       }
       payload = anthropicToOpenaiResponses(body)
     } else {
-      url = `${baseUrl}/v1/messages`
+      url = resolveProviderRequestUrl(baseUrl, '/v1/messages', snapshot)
       headers = {
         'Content-Type': 'application/json',
         'anthropic-version': '2023-06-01',
@@ -240,12 +241,17 @@ export class ProviderAdapter {
         detail,
         providerName: snapshot.providerName,
         model: snapshot.model,
+        url,
       })
       throw new ProviderRequestError(
         formatted.message,
         response.status,
         formatted.code,
-        detail.slice(0, 1000),
+        formatProviderDetailForUi({
+          url,
+          status: response.status,
+          detail,
+        }),
       )
     }
 
@@ -333,6 +339,16 @@ function normalizeBaseUrl(value: string): string {
   return value.replace(/\/+$/, '')
 }
 
+function resolveProviderRequestUrl(
+  baseUrl: string,
+  defaultPath: string,
+  snapshot: RuntimeProviderSnapshot,
+): string {
+  return snapshot.baseUrlMode === 'endpoint'
+    ? baseUrl
+    : `${baseUrl}${defaultPath}`
+}
+
 function resolveAnthropicEnvAuth(
   env: Record<string, string | undefined>,
 ): RuntimeProviderSnapshot['auth'] | null {
@@ -352,6 +368,7 @@ function formatProviderRequestError(args: {
   detail: string
   providerName: string
   model: string
+  url?: string
 }): { message: string; code?: string } {
   const providerMessage = extractProviderMessage(args.detail)
   const haystack = `${args.detail}\n${providerMessage ?? ''}`
@@ -374,8 +391,20 @@ function formatProviderRequestError(args: {
     ? ` ${sanitizeProviderMessage(providerMessage)}`
     : ''
   return {
-    message: `Provider request failed (${args.status}).${suffix}`.slice(0, 500),
+    message: `Provider request failed (${args.status})${args.url ? ` at ${redactUrl(args.url)}` : ''}.${suffix}`.slice(0, 500),
   }
+}
+
+function formatProviderDetailForUi(args: {
+  url: string
+  status: number
+  detail: string
+}): string {
+  return [
+    `Request URL: ${redactUrl(args.url)}`,
+    `HTTP status: ${args.status}`,
+    args.detail.trim() ? `Provider response: ${args.detail.trim()}` : '',
+  ].filter(Boolean).join('\n').slice(0, 1500)
 }
 
 function extractProviderMessage(detail: string): string | null {
@@ -425,6 +454,20 @@ function sanitizeProviderMessage(message: string): string {
     .replace(/[{}"]/g, '')
     .trim()
     .slice(0, 320)
+}
+
+function redactUrl(value: string): string {
+  try {
+    const url = new URL(value)
+    for (const key of [...url.searchParams.keys()]) {
+      if (/key|token|secret|auth|password/i.test(key)) {
+        url.searchParams.set(key, '***')
+      }
+    }
+    return url.toString()
+  } catch {
+    return value.replace(/(key|token|secret|auth|password)=([^&\s]+)/gi, '$1=***')
+  }
 }
 
 function normalizeModelId(value: string): string {

@@ -105,7 +105,8 @@ describe('CodeEngine', () => {
 
     expect(requests).toHaveLength(2)
     expect(requests[0].system).toContain('You are Ycode')
-    expect(requests[0].system).toContain('developed by Yang Xi Lin')
+    expect(requests[0].system).toContain('independently developed by Yang Xilin')
+    expect(requests[0].system).toContain('Keep the name Yang Xilin in English')
     expect(requests[0].system).toContain('The current underlying model is test-model')
     expect(requests[0].system).toContain('Project Instructions')
     expect(requests[0].system).toContain('Always verify desktop runtime changes.')
@@ -122,6 +123,10 @@ describe('CodeEngine', () => {
     expect(requests[0].tools?.map((tool) => tool.name)).toContain('agent')
     expect(requests[0].tools?.map((tool) => tool.name)).toContain('web_search')
     expect(requests[0].tools?.map((tool) => tool.name)).toContain('web_fetch')
+    expect(requests[0].tools?.map((tool) => tool.name)).not.toContain('write_document')
+    expect(requests[0].tools?.map((tool) => tool.name)).not.toContain('request_access')
+    expect(requests[0].tools?.map((tool) => tool.name)).not.toContain('screenshot')
+    expect(requests[0].tools?.map((tool) => tool.name)).not.toContain('type')
     expect(requests[1].messages.at(-1)).toMatchObject({
       role: 'user',
       content: [
@@ -805,7 +810,7 @@ describe('CodeEngine', () => {
       // drain
     }
 
-    expect(requestSeen?.system).toContain('The user explicitly selected @ Computer Use')
+    expect(requestSeen?.system).toContain('The user explicitly selected @Computer Use')
     expect(requestSeen?.system).toContain('complete the requested desktop action')
     expect(requestSeen?.system).toContain('visual action loop')
     expect(requestSeen?.system).toContain('screenshots are the source of truth')

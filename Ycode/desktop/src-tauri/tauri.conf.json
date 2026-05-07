@@ -1,7 +1,7 @@
 {
   "$schema": "https://raw.githubusercontent.com/nicegui/nicegui/main/nicegui/static/tauri-schema-v2.json",
   "productName": "Ycode",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "identifier": "com.ycode.desktop",
   "build": {
     "frontendDist": "../dist",
@@ -12,6 +12,7 @@
   "app": {
     "windows": [
       {
+        "create": false,
         "title": "Ycode",
         "width": 1440,
         "height": 960,
@@ -44,6 +45,7 @@
     "createUpdaterArtifacts": true,
     "windows": {
       "nsis": {
+        "installerIcon": "icons/icon.ico",
         "installerHooks": "windows-installer-hooks.nsh"
       }
     },

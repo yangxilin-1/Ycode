@@ -271,8 +271,10 @@ describe('ChatEngine', () => {
     }
 
     expect(requestSeen?.system).toContain('You are Ycode')
-    expect(requestSeen?.system).toContain('developed by Yang Xi Lin')
+    expect(requestSeen?.system).toContain('independently developed by Yang Xilin')
+    expect(requestSeen?.system).toContain('Keep the name Yang Xilin in English')
     expect(requestSeen?.system).toContain('The current underlying model is test-model')
+    expect(requestSeen?.system).toContain('do not mention Ycode Desktop, the provider, the service vendor, the current underlying model')
     expect(requestSeen?.messages[0]).toMatchObject({
       role: 'user',
       content: '/explain 你好',
@@ -343,7 +345,7 @@ describe('ChatEngine', () => {
       // drain
     }
 
-    expect(requestSeen?.system).toContain('The user explicitly selected @ Computer Use')
+    expect(requestSeen?.system).toContain('The user explicitly selected @Computer Use')
     expect(requestSeen?.system).toContain('complete the requested desktop action')
     expect(requestSeen?.system).toContain('visual action loop')
     expect(requestSeen?.system).toContain('screenshots are the source of truth')
@@ -793,7 +795,7 @@ describe('ChatEngine', () => {
     })
   })
 
-  test('exposes chat and Computer Use tools without project filesystem tools', async () => {
+  test('exposes chat tools without project filesystem or Computer Use tools by default', async () => {
     const { sessionId } = await sessionService.createSession(undefined, 'chat')
     let requestSeen: ChatModelRequest | null = null
 
@@ -837,18 +839,65 @@ describe('ChatEngine', () => {
       'calculate',
       'get_current_time',
       'get_weather',
-      'request_access',
-      'screenshot',
-      'type',
       'web_fetch',
       'web_search',
     ]))
     expect(requestSeen?.tool_choice).toEqual({ type: 'auto' })
+    expect(names).not.toContain('write_document')
+    expect(names).not.toContain('request_access')
+    expect(names).not.toContain('screenshot')
+    expect(names).not.toContain('type')
+    expect(names).not.toContain('run_desktop_intent')
     expect(names).not.toContain('read_file')
     expect(names).not.toContain('write_file')
     expect(names).not.toContain('edit_file')
     expect(names).not.toContain('apply_patch')
     expect(names).not.toContain('run_command')
+  })
+
+  test('only exposes write_document for explicit document file requests', async () => {
+    const { sessionId } = await sessionService.createSession(undefined, 'chat')
+    let requestSeen: ChatModelRequest | null = null
+
+    const snapshot: RuntimeProviderSnapshot = {
+      providerId: 'test',
+      providerName: 'Test',
+      apiFormat: 'anthropic',
+      baseUrl: 'https://example.invalid',
+      model: 'test-model',
+      auth: { type: 'api-key', value: 'sk-test' },
+      createdAt: new Date().toISOString(),
+    }
+
+    const providerAdapter = {
+      async resolveSnapshot() {
+        return snapshot
+      },
+      async *stream(request: ChatModelRequest) {
+        requestSeen = request
+        yield { event: 'message_start', data: { message: { usage: { input_tokens: 1, output_tokens: 1 } } } }
+        yield { event: 'content_block_start', data: { index: 0, content_block: { type: 'text' } } }
+        yield { event: 'content_block_delta', data: { index: 0, delta: { type: 'text_delta', text: 'ok' } } }
+        yield { event: 'content_block_stop', data: { index: 0 } }
+        yield { event: 'message_delta', data: { delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 1 } } }
+        yield { event: 'message_stop', data: {} }
+      },
+    }
+    const engine = new ChatEngine({
+      providerAdapter: providerAdapter as any,
+      sessionStore: sessionService as any,
+    })
+
+    for await (const _event of engine.sendMessage({
+      sessionId,
+      content: '生成Word文档，主题是春天',
+      signal: new AbortController().signal,
+      settings: { mode: 'chat' },
+    })) {
+      // drain
+    }
+
+    expect(requestSeen?.tools?.map((tool) => tool.name)).toContain('write_document')
   })
 
   test('keeps input code and attached text files as user-visible chat content', async () => {

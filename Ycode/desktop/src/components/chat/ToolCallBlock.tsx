@@ -50,6 +50,7 @@ const TOOL_ICONS: Record<string, string> = {
   get_weather: 'travel_explore',
   get_current_time: 'schedule',
   calculate: 'calculate',
+  write_document: 'edit_document',
   request_access: 'shield',
   screenshot: 'image',
   zoom: 'image',
@@ -136,7 +137,6 @@ export function ToolCallBlock({ toolName, toolUseId, input, result, compact = fa
     t,
     result?.metadata,
   )
-
   const preview = useMemo(() => renderPreview(toolName, obj, result, t), [obj, result, toolName, t])
   const details = useMemo(() => renderDetails(), [])
   const hasResultDetails = Boolean(
@@ -265,10 +265,11 @@ export function ToolCallBlock({ toolName, toolUseId, input, result, compact = fa
 function renderPreview(
   toolName: string,
   obj: Record<string, unknown>,
-  result?: { content: unknown; isError: boolean } | null,
+  result?: { content: unknown; isError: boolean; metadata?: ToolResultMetadata } | null,
   t?: (key: TranslationKey, params?: Record<string, string | number>) => string,
 ) {
   const filePath = getPreviewFilePath(obj) || 'file'
+  if (toolName === 'write_document') return null
 
   const oldString = getEditOldString(obj)
   const newString = getEditNewString(obj)
@@ -372,6 +373,7 @@ function renderPreview(
   return null
 }
 
+
 function renderDetails() {
   return null
 }
@@ -390,6 +392,7 @@ const QUIET_TOOLS = new Set([
   'WebFetch',
   'get_current_time',
   'calculate',
+  'write_document',
   'Skill',
 ])
 
@@ -406,6 +409,7 @@ function isFriendlyResultTool(toolName: string): boolean {
     toolName === 'WebFetch' ||
     toolName === 'get_current_time' ||
     toolName === 'calculate' ||
+    toolName === 'write_document' ||
     toolName === 'Skill'
   )
 }
@@ -564,6 +568,10 @@ function getToolResultSummary(
   const text = extractTextContent(content)
   if (!text) return metadataLine
 
+  if (toolName === 'write_document' && metadata?.document) {
+    return metadata.document.fileName
+  }
+
   if (isError) {
     if (metadataLine) return metadataLine
 
@@ -715,6 +723,8 @@ function getToolSummary(toolName: string, obj: Record<string, unknown>, t?: (key
       return typeof obj.time_zone === 'string' ? obj.time_zone : 'local'
     case 'calculate':
       return typeof obj.expression === 'string' ? obj.expression : ''
+    case 'write_document':
+      return typeof obj.title === 'string' ? obj.title : ''
     case 'request_access':
       return Array.isArray(obj.apps) ? obj.apps.join(', ') : ''
     case 'open_application':
@@ -791,6 +801,8 @@ function getToolActionLabel(
       return hasResult ? t?.('toolGroup.calculated') ?? 'calculated' : 'calculate'
     case 'get_current_time':
       return hasResult ? t?.('toolGroup.checkedTime') ?? 'checked time' : 'time'
+    case 'write_document':
+      return hasResult ? t?.('toolGroup.generatedDocument') ?? 'generated document' : 'generate document'
     case 'request_access':
       return hasResult ? 'checked computer access' : 'request computer access'
     case 'screenshot':

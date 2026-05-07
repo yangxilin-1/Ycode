@@ -58,7 +58,7 @@ export function AppShell() {
   const surfaceMode = activeSession?.mode ?? currentMode
   const isCodeSurface = isSessionSurface && surfaceMode === 'code'
   const isChatSurface = isSessionSurface && surfaceMode === 'chat'
-  const topToolCount = isCodeSurface ? 4 : isChatSurface ? 2 : 0
+  const topToolCount = isCodeSurface ? 4 : isChatSurface ? 1 : 0
   const canNavigateBack = navigationVersion >= 0 && hasValidNavigationTarget(backStackRef.current, tabs)
   const canNavigateForward = navigationVersion >= 0 && hasValidNavigationTarget(forwardStackRef.current, tabs)
 
@@ -248,12 +248,14 @@ export function AppShell() {
           </div>
           {topToolCount > 0 && (
             <div className="absolute right-4 top-0 flex h-full items-center gap-3">
-              <HeaderIconButton
-                icon={<SquareTerminal size={16} strokeWidth={2} />}
-                active={terminalOpen}
-                label="终端"
-                onClick={toggleTerminal}
-              />
+              {isCodeSurface && (
+                <HeaderIconButton
+                  icon={<SquareTerminal size={16} strokeWidth={2} />}
+                  active={terminalOpen}
+                  label="终端"
+                  onClick={toggleTerminal}
+                />
+              )}
               {isCodeSurface && (
                 <HeaderIconButton
                   icon={<FolderIcon size={16} strokeWidth={2} />}

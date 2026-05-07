@@ -10,7 +10,7 @@ use std::{
 use tauri::menu::{MenuBuilder, MenuItemBuilder, SubmenuBuilder};
 #[cfg(target_os = "macos")]
 use tauri::Emitter;
-use tauri::{AppHandle, Manager, RunEvent, State};
+use tauri::{AppHandle, Manager, RunEvent, State, WebviewWindowBuilder};
 use tauri_plugin_shell::{
     process::{CommandChild, CommandEvent},
     ShellExt,
@@ -113,8 +113,7 @@ fn resolve_app_root(_app: &AppHandle) -> Result<PathBuf, String> {
     // 我们直接用当前可执行文件所在目录作为 app_root：
     //   Dev:  desktop/src-tauri/target/<profile>/  （rust 跑出来的 binary 那一层）
     //   Prod: <App>.app/Contents/MacOS/             （sidecar 二进制的同级目录）
-    let exe = std::env::current_exe()
-        .map_err(|err| format!("resolve current exe path: {err}"))?;
+    let exe = std::env::current_exe().map_err(|err| format!("resolve current exe path: {err}"))?;
     let dir = exe
         .parent()
         .ok_or_else(|| "current exe has no parent dir".to_string())?
@@ -129,13 +128,102 @@ fn resolve_ycode_data_dir(app: &AppHandle) -> Result<String, String> {
         }
     }
 
+    if let Ok(app_root) = resolve_app_root(app) {
+        let install_data_dir = app_root.join("Ycode Data");
+        if let Ok(dir) = ensure_writable_dir(&install_data_dir) {
+            if let Ok(old_dir) = app.path().app_data_dir() {
+                migrate_data_dir_if_empty(&old_dir, &install_data_dir);
+            }
+            return Ok(dir);
+        }
+    }
+
     let dir = app
         .path()
         .app_data_dir()
         .map_err(|err| format!("resolve app data dir: {err}"))?;
-    std::fs::create_dir_all(&dir)
-        .map_err(|err| format!("create app data dir {}: {err}", dir.display()))?;
+    ensure_writable_dir(&dir)
+}
+
+fn ensure_writable_dir(dir: &PathBuf) -> Result<String, String> {
+    std::fs::create_dir_all(dir)
+        .map_err(|err| format!("create data dir {}: {err}", dir.display()))?;
+
+    let probe = dir.join(".ycode-write-test");
+    std::fs::write(&probe, b"")
+        .map_err(|err| format!("write data dir {}: {err}", dir.display()))?;
+    let _ = std::fs::remove_file(&probe);
+
     Ok(dir.to_string_lossy().to_string())
+}
+
+fn migrate_data_dir_if_empty(source: &PathBuf, target: &PathBuf) {
+    if source == target || !source.is_dir() {
+        return;
+    }
+
+    let target_is_empty = target
+        .read_dir()
+        .map(|mut entries| entries.next().is_none())
+        .unwrap_or(false);
+    if !target_is_empty {
+        return;
+    }
+
+    if let Err(err) = copy_dir_contents(source, target) {
+        eprintln!(
+            "[desktop] failed to migrate data from {} to {}: {err}",
+            source.display(),
+            target.display()
+        );
+    }
+}
+
+fn copy_dir_contents(source: &PathBuf, target: &PathBuf) -> Result<(), String> {
+    std::fs::create_dir_all(target)
+        .map_err(|err| format!("create target data dir {}: {err}", target.display()))?;
+
+    for entry in std::fs::read_dir(source)
+        .map_err(|err| format!("read source data dir {}: {err}", source.display()))?
+    {
+        let entry = entry.map_err(|err| format!("read source data entry: {err}"))?;
+        let source_path = entry.path();
+        let target_path = target.join(entry.file_name());
+        let file_type = entry
+            .file_type()
+            .map_err(|err| format!("read file type {}: {err}", source_path.display()))?;
+
+        if file_type.is_dir() {
+            copy_dir_contents(&source_path, &target_path)?;
+        } else if file_type.is_file() {
+            std::fs::copy(&source_path, &target_path).map_err(|err| {
+                format!(
+                    "copy {} to {}: {err}",
+                    source_path.display(),
+                    target_path.display()
+                )
+            })?;
+        }
+    }
+
+    Ok(())
+}
+
+fn create_main_window(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    let Some(config) = app.config().app.windows.first() else {
+        return Ok(());
+    };
+
+    let builder = WebviewWindowBuilder::from_config(app, config)?;
+
+    #[cfg(target_os = "windows")]
+    let builder = {
+        let data_dir = PathBuf::from(resolve_ycode_data_dir(&app.handle())?).join("webview");
+        WebviewWindowBuilder::data_directory(builder, data_dir)
+    };
+
+    builder.build()?;
+    Ok(())
 }
 
 fn start_server_sidecar(app: &AppHandle) -> Result<ServerRuntime, String> {
@@ -145,6 +233,10 @@ fn start_server_sidecar(app: &AppHandle) -> Result<ServerRuntime, String> {
     let app_root = resolve_app_root(app)?;
     let app_root_arg = app_root.to_string_lossy().to_string();
     let data_dir_arg = resolve_ycode_data_dir(app)?;
+    let documents_dir_arg = app_root
+        .join("Ycode Documents")
+        .to_string_lossy()
+        .to_string();
 
     // 单一桌面 sidecar：第一个参数选 server / adapters 模式。
     let sidecar = app
@@ -152,6 +244,7 @@ fn start_server_sidecar(app: &AppHandle) -> Result<ServerRuntime, String> {
         .sidecar("ycode-sidecar")
         .map_err(|err| format!("resolve sidecar: {err}"))?
         .env("YCODE_DATA_DIR", &data_dir_arg)
+        .env("YCODE_DOCUMENTS_DIR", &documents_dir_arg)
         .args([
             "server",
             "--app-root",
@@ -356,9 +449,7 @@ pub fn run() {
                 .select_all()
                 .build()?;
 
-            let view_submenu = SubmenuBuilder::new(app, "View")
-                .fullscreen()
-                .build()?;
+            let view_submenu = SubmenuBuilder::new(app, "View").fullscreen().build()?;
 
             let window_submenu = SubmenuBuilder::new(app, "Window")
                 .minimize()
@@ -382,6 +473,8 @@ pub fn run() {
 
     let app = builder
         .setup(|app| {
+            create_main_window(app)?;
+
             let state = app.state::<ServerState>();
             let mut guard = state
                 .0

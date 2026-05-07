@@ -22,6 +22,7 @@ import {
   type ToolRuntime,
 } from './ToolRuntime.js'
 import {
+  hasComputerUseDirective,
   resolveComputerUseRouting,
   type ComputerUseRouting,
 } from './computerUseRouting.js'
@@ -35,6 +36,7 @@ import {
   projectContextService,
   type ProjectContextService,
 } from '../services/projectContextService.js'
+import { recordFileCheckpointForTool } from '../services/sessionRewindService.js'
 import {
   hookRuntime,
   type HookRuntime,
@@ -180,13 +182,22 @@ export class CodeEngine implements ConversationEngine {
       const messages: ChatModelMessage[] = [...history, modelUserMessage]
       const usage: TokenUsage = { input_tokens: 0, output_tokens: 0 }
       await this.prepareTools(workDir)
-      const toolDefinitions = this.tools.getDefinitions()
-      const computerUseRouting = resolveComputerUseRouting(expandedContent, toolDefinitions)
+      const requestedComputerUse = hasComputerUseDirective(expandedContent)
+      const allToolDefinitions = this.tools.getDefinitions({ includeComputerUse: true })
+      const toolDefinitions = filterWriteDocumentTool(
+        this.tools.getDefinitions({ includeComputerUse: requestedComputerUse }),
+        input.content,
+      )
+      const computerUseRouting = requestedComputerUse
+        ? resolveComputerUseRouting(expandedContent, allToolDefinitions)
+        : null
       let parentUuid = userUuid
       let loop = 0
       let maxOutputTokensRecoveryCount = 0
 
-      const directIntent = resolveComputerUseDirectIntent(expandedContent, toolDefinitions)
+      const directIntent = requestedComputerUse
+        ? resolveComputerUseDirectIntent(expandedContent, allToolDefinitions)
+        : null
       if (directIntent) {
         const directResult = yield* this.runComputerUseDirectIntent({
           input,
@@ -294,6 +305,7 @@ export class CodeEngine implements ConversationEngine {
             input,
             toolCall,
             workDir,
+            checkpointMessageId: userUuid,
           })
           modelToolResults.push({
             type: 'tool_result',
@@ -571,12 +583,25 @@ export class CodeEngine implements ConversationEngine {
     input: SendMessageInput
     toolCall: ToolCall
     workDir: string
+    checkpointMessageId?: string | null
   }): AsyncIterable<ServerMessage, {
     content: ToolExecutionResultContent
     isError: boolean
     metadata?: ToolExecutionMetadata
   }> {
     const toolCall = this.normalizeToolCall(args.toolCall)
+    const allowComputerUse = hasComputerUseDirective(args.input.content)
+    if (!allowComputerUse && this.isComputerUseTool(toolCall.name)) {
+      const content = 'Computer Use tools require the user to explicitly include @Computer Use in this turn.'
+      yield {
+        type: 'tool_result',
+        toolUseId: toolCall.id,
+        content,
+        isError: true,
+      }
+      return { content, isError: true, metadata: { summary: 'Computer Use not requested' } }
+    }
+
     const invalidInput = toolCall.inputError || this.getRequiredInputError(toolCall)
     if (invalidInput) {
       yield {
@@ -652,6 +677,19 @@ export class CodeEngine implements ConversationEngine {
       state: 'tool_executing',
       verb: describeToolCall(toolCall.name, toolInput),
     }
+    await recordFileCheckpointForTool({
+      sessionId: args.input.sessionId,
+      messageId: args.checkpointMessageId,
+      workDir: args.workDir,
+      toolUseId: toolCall.id,
+      toolName: toolCall.name,
+      input: toolInput,
+    }).catch((err) => {
+      console.warn(
+        '[CodeEngine] failed to record file checkpoint:',
+        err instanceof Error ? err.message : String(err),
+      )
+    })
     const result = yield* this.executeToolWithProgress({
       input: args.input,
       toolCall,
@@ -696,6 +734,7 @@ export class CodeEngine implements ConversationEngine {
       workDir: args.workDir,
       signal: args.input.signal,
       toolUseId: args.toolCall.id,
+      allowComputerUse: hasComputerUseDirective(args.input.content),
       onEvent: enqueue,
     })
 
@@ -759,6 +798,11 @@ export class CodeEngine implements ConversationEngine {
     ].join(' ')
   }
 
+  private isComputerUseTool(toolName: string): boolean {
+    const checker = (this.tools as Partial<Pick<ToolRuntime, 'isComputerUseTool'>>).isComputerUseTool
+    return typeof checker === 'function' ? checker.call(this.tools, toolName) : false
+  }
+
   private getRecoverableToolInputError(toolCalls: ToolCall[]): string {
     for (const toolCall of toolCalls) {
       const normalized = this.normalizeToolCall(toolCall)
@@ -790,6 +834,7 @@ export class CodeEngine implements ConversationEngine {
       snapshot: args.snapshot,
       workDir: args.workDir,
       parentUuid,
+      checkpointMessageId: args.parentUuid,
       name: args.directIntent.requestAccess.name,
       toolInput: args.directIntent.requestAccess.input,
     })
@@ -812,6 +857,7 @@ export class CodeEngine implements ConversationEngine {
       snapshot: args.snapshot,
       workDir: args.workDir,
       parentUuid,
+      checkpointMessageId: args.parentUuid,
       name: args.directIntent.desktopIntent.name,
       toolInput: args.directIntent.desktopIntent.input,
     })
@@ -841,6 +887,7 @@ export class CodeEngine implements ConversationEngine {
     snapshot: RuntimeProviderSnapshot
     workDir: string
     parentUuid: string | null
+    checkpointMessageId?: string | null
     name: string
     toolInput: Record<string, unknown>
   }): AsyncIterable<ServerMessage, {
@@ -883,6 +930,7 @@ export class CodeEngine implements ConversationEngine {
       input: args.input,
       toolCall,
       workDir: args.workDir,
+      checkpointMessageId: args.checkpointMessageId,
     })
 
     await this.sessionStore.appendUserMessage(args.input.sessionId, [{
@@ -1359,6 +1407,19 @@ function isEnvTruthy(value: string | undefined): boolean {
 
 function isRecoverableMaxOutputStop(stopReason: string | null): boolean {
   return stopReason === 'max_tokens' || stopReason === 'model_context_window_exceeded'
+}
+
+function filterWriteDocumentTool(
+  tools: ToolDefinition[],
+  userPrompt: string,
+): ToolDefinition[] {
+  if (shouldExposeWriteDocument(userPrompt)) return tools
+  return tools.filter((tool) => tool.name !== 'write_document')
+}
+
+function shouldExposeWriteDocument(userPrompt: string): boolean {
+  return /生成\s*(文档|word|docx)|创建\s*(文档|word|docx)|保存\s*成\s*(文件|文档|word|docx)|导出|下载|word\s+document|docx\s+file|document\s+artifact/i
+    .test(userPrompt)
 }
 
 function hookFeedbackMessage(

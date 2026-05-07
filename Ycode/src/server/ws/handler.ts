@@ -323,6 +323,9 @@ async function handleNativeRuntimeMessage(
       message: errMsg,
       code,
       retryable: err instanceof ProviderRequestError,
+      ...(err instanceof ProviderRequestError && err.providerDetail
+        ? { detail: err.providerDetail }
+        : {}),
     })
   } finally {
     if (nativeAbortControllers.get(sessionId) === controller) {

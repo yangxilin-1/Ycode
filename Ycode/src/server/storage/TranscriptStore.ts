@@ -1,5 +1,6 @@
 import * as fs from 'node:fs/promises'
 import type {
+  FileCheckpoint,
   MessageEntry,
   RawSessionEntry,
   SessionMode,
@@ -278,6 +279,69 @@ export class TranscriptStore {
     return uuid
   }
 
+  async appendFileCheckpoint(
+    filePath: string,
+    checkpoint: FileCheckpoint,
+  ): Promise<void> {
+    await this.appendEntry(filePath, {
+      type: 'file-checkpoint',
+      isMeta: true,
+      checkpoint,
+      timestamp: checkpoint.timestamp,
+    })
+  }
+
+  extractFileCheckpoints(entries: RawSessionEntry[]): FileCheckpoint[] {
+    const checkpoints: FileCheckpoint[] = []
+    for (const entry of entries) {
+      if (entry.type !== 'file-checkpoint') continue
+      const checkpoint = entry.checkpoint
+      if (!checkpoint || typeof checkpoint !== 'object') continue
+      const normalized = normalizeFileCheckpoint(checkpoint as Record<string, unknown>)
+      if (normalized) checkpoints.push(normalized)
+    }
+    return checkpoints
+  }
+
+  trimEntriesFromMessage(
+    entries: RawSessionEntry[],
+    startMessageId: string,
+  ): { entries: RawSessionEntry[]; removedCount: number; removedMessageIds: string[] } {
+    const activeMessages = this.entriesToMessages(entries)
+    const startIndex = activeMessages.findIndex((message) => message.id === startMessageId)
+
+    if (startIndex < 0) {
+      throw new Error(`Message not found in active session chain: ${startMessageId}`)
+    }
+
+    const removedMessageIds = activeMessages
+      .slice(startIndex)
+      .map((message) => message.id)
+
+    if (removedMessageIds.length === 0) {
+      return { entries, removedCount: 0, removedMessageIds: [] }
+    }
+
+    const removedIds = new Set(removedMessageIds)
+    const trimmedEntries = entries.filter(
+      (entry) => !(typeof entry.uuid === 'string' && removedIds.has(entry.uuid)),
+    )
+
+    return {
+      entries: trimmedEntries,
+      removedCount: removedMessageIds.length,
+      removedMessageIds,
+    }
+  }
+
+  async writeEntries(filePath: string, entries: RawSessionEntry[]): Promise<void> {
+    const content =
+      entries.length > 0
+        ? entries.map((entry) => JSON.stringify(entry)).join('\n') + '\n'
+        : ''
+    await fs.writeFile(filePath, content, 'utf-8')
+  }
+
   async appendSessionMetadata(
     filePath: string,
     metadata: { workDir: string | null; customTitle?: string | null; mode?: SessionMode },
@@ -403,6 +467,42 @@ export class TranscriptStore {
 
     if (cacheKey) cache.set(cacheKey, resolved)
     return resolved
+  }
+}
+
+function normalizeFileCheckpoint(value: Record<string, unknown>): FileCheckpoint | null {
+  const messageId = typeof value.messageId === 'string' ? value.messageId : ''
+  const workDir = typeof value.workDir === 'string' ? value.workDir : ''
+  const timestamp = typeof value.timestamp === 'string' ? value.timestamp : ''
+  const files = Array.isArray(value.files) ? value.files : []
+  if (!messageId || !workDir || !timestamp) return null
+
+  const normalizedFiles = files.flatMap((file): FileCheckpoint['files'] => {
+    if (!file || typeof file !== 'object') return []
+    const record = file as Record<string, unknown>
+    const filePath = typeof record.path === 'string' ? record.path : ''
+    const backupFileName =
+      typeof record.backupFileName === 'string'
+        ? record.backupFileName
+        : record.backupFileName === null
+          ? null
+          : undefined
+    if (!filePath || backupFileName === undefined) return []
+    return [{
+      path: filePath,
+      existed: record.existed === true,
+      backupFileName,
+      mode: typeof record.mode === 'number' ? record.mode : undefined,
+      size: typeof record.size === 'number' ? record.size : undefined,
+    }]
+  })
+
+  return {
+    messageId,
+    toolUseId: typeof value.toolUseId === 'string' ? value.toolUseId : undefined,
+    workDir,
+    files: normalizedFiles,
+    timestamp,
   }
 }
 

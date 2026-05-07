@@ -1,6 +1,7 @@
 // desktop/src/types/provider.ts
 
 export type ApiFormat = 'anthropic' | 'openai_chat' | 'openai_responses'
+export type BaseUrlMode = 'base' | 'endpoint'
 
 export type ModelMapping = {
   main: string
@@ -44,6 +45,7 @@ export type TestProviderConfigInput = {
   apiKey: string
   modelId: string
   apiFormat?: ApiFormat
+  baseUrlMode?: BaseUrlMode
 }
 
 export type ProviderTestStepResult = {
@@ -52,6 +54,7 @@ export type ProviderTestStepResult = {
   error?: string
   modelUsed?: string
   httpStatus?: number
+  requestUrl?: string
 }
 
 export type ProviderTestResult = {

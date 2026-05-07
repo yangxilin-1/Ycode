@@ -13,9 +13,9 @@ import { ApiError } from '../middleware/errorHandler.js'
 import { officialClaudeSettingsService } from './officialClaudeSettingsService.js'
 import { anthropicToOpenaiChat } from '../proxy/transform/anthropicToOpenaiChat.js'
 import { anthropicToOpenaiResponses } from '../proxy/transform/anthropicToOpenaiResponses.js'
-import { openaiChatToAnthropic } from '../proxy/transform/openaiChatToAnthropic.js'
-import { openaiResponsesToAnthropic } from '../proxy/transform/openaiResponsesToAnthropic.js'
-import type { AnthropicRequest, AnthropicResponse } from '../proxy/transform/types.js'
+import { openaiChatStreamToAnthropic } from '../proxy/streaming/openaiChatStreamToAnthropic.js'
+import { openaiResponsesStreamToAnthropic } from '../proxy/streaming/openaiResponsesStreamToAnthropic.js'
+import type { AnthropicRequest } from '../proxy/transform/types.js'
 import type {
   SavedProvider,
   ProvidersIndex,
@@ -363,6 +363,7 @@ export class ProviderService {
     baseUrl: string
     apiKey: string
     apiFormat: ApiFormat
+    baseUrlMode?: 'base' | 'endpoint'
   } | null> {
     const { providers, activeId } = await this.listProviders()
     if (!activeId) return null
@@ -372,6 +373,7 @@ export class ProviderService {
       baseUrl: provider.baseUrl,
       apiKey: provider.apiKey,
       apiFormat: provider.apiFormat ?? 'anthropic',
+      baseUrlMode: provider.presetId === 'custom' ? 'endpoint' : 'base',
     }
   }
 
@@ -385,6 +387,7 @@ export class ProviderService {
     const baseUrl = overrides?.baseUrl || provider.baseUrl
     const modelId = overrides?.modelId || provider.models.main
     const apiFormat = overrides?.apiFormat ?? provider.apiFormat ?? 'anthropic'
+    const baseUrlMode = provider.presetId === 'custom' ? 'endpoint' : 'base'
 
     if (!baseUrl || !provider.apiKey) {
       return { connectivity: { success: false, latencyMs: 0, error: 'Missing baseUrl or apiKey' } }
@@ -394,16 +397,18 @@ export class ProviderService {
       apiKey: provider.apiKey,
       modelId,
       apiFormat,
+      baseUrlMode,
     })
   }
 
   async testProviderConfig(input: TestProviderInput): Promise<ProviderTestResult> {
     const format: ApiFormat = input.apiFormat ?? 'anthropic'
     const base = input.baseUrl.replace(/\/+$/, '')
+    const baseUrlMode = input.baseUrlMode ?? 'endpoint'
 
     // ── Step 1: Basic connectivity ───────────────────────────
     // Directly call the upstream API to verify URL, key, and model.
-    const step1 = await this.testConnectivity(base, input.apiKey, input.modelId, format)
+    const step1 = await this.testConnectivity(base, input.apiKey, input.modelId, format, baseUrlMode)
 
     // If connectivity failed, no point running step 2
     if (!step1.success) {
@@ -417,7 +422,7 @@ export class ProviderService {
 
     // ── Step 2: Full proxy pipeline ──────────────────────────
     // Anthropic request → transform → upstream → transform back → validate
-    const step2 = await this.testProxyPipeline(base, input.apiKey, input.modelId, format)
+    const step2 = await this.testProxyPipeline(base, input.apiKey, input.modelId, format, baseUrlMode)
 
     return { connectivity: step1, proxy: step2 }
   }
@@ -428,10 +433,11 @@ export class ProviderService {
     apiKey: string,
     modelId: string,
     format: ApiFormat,
+    baseUrlMode: 'base' | 'endpoint' = 'base',
   ): Promise<ProviderTestStepResult> {
     const start = Date.now()
     try {
-      const { url, headers, body } = buildDirectTestRequest(base, apiKey, modelId, format)
+      const { url, headers, body } = buildDirectTestRequest(base, apiKey, modelId, format, baseUrlMode)
       const response = await fetch(url, {
         method: 'POST',
         headers,
@@ -447,16 +453,16 @@ export class ProviderService {
         if (resBody?.error && typeof resBody.error === 'object') {
           error = ((resBody.error as Record<string, unknown>).message as string) || error
         }
-        return { success: false, latencyMs, error, modelUsed: modelId, httpStatus: response.status }
+        return { success: false, latencyMs, error, modelUsed: modelId, httpStatus: response.status, requestUrl: redactUrl(url) }
       }
 
       // Validate response structure
       const valid = validateResponseBody(resBody, format)
       if (!valid.ok) {
-        return { success: false, latencyMs, error: valid.error, modelUsed: modelId, httpStatus: response.status }
+        return { success: false, latencyMs, error: valid.error, modelUsed: modelId, httpStatus: response.status, requestUrl: redactUrl(url) }
       }
 
-      return { success: true, latencyMs, modelUsed: valid.model || modelId, httpStatus: response.status }
+      return { success: true, latencyMs, modelUsed: valid.model || modelId, httpStatus: response.status, requestUrl: redactUrl(url) }
     } catch (err: unknown) {
       const latencyMs = Date.now() - start
       if (err instanceof DOMException && err.name === 'TimeoutError') {
@@ -472,6 +478,7 @@ export class ProviderService {
     apiKey: string,
     modelId: string,
     format: 'openai_chat' | 'openai_responses',
+    baseUrlMode: 'base' | 'endpoint' = 'base',
   ): Promise<ProviderTestStepResult> {
     const start = Date.now()
     try {
@@ -479,18 +486,35 @@ export class ProviderService {
       const anthropicReq: AnthropicRequest = {
         model: modelId,
         max_tokens: 64,
+        stream: true,
+        system: 'You are a provider connectivity test assistant. Answer directly.',
         messages: [{ role: 'user', content: 'Say "ok" and nothing else.' }],
+        tools: [{
+          name: 'test_echo',
+          description: 'A no-op test tool used only to verify function tool schema compatibility. Do not call it.',
+          input_schema: {
+            type: 'object',
+            properties: {
+              text: { type: 'string' },
+            },
+            additionalProperties: false,
+          },
+        }],
+        tool_choice: { type: 'auto' },
       }
 
       // Transform to OpenAI format
       let upstreamUrl: string
       let transformedBody: unknown
+      let transformStream: (stream: ReadableStream<Uint8Array>, model: string) => ReadableStream<Uint8Array>
       if (format === 'openai_chat') {
         transformedBody = anthropicToOpenaiChat(anthropicReq)
-        upstreamUrl = `${base}/v1/chat/completions`
+        upstreamUrl = resolveProviderRequestUrl(base, '/v1/chat/completions', baseUrlMode)
+        transformStream = openaiChatStreamToAnthropic
       } else {
         transformedBody = anthropicToOpenaiResponses(anthropicReq)
-        upstreamUrl = `${base}/v1/responses`
+        upstreamUrl = resolveProviderRequestUrl(base, '/v1/responses', baseUrlMode)
+        transformStream = openaiResponsesStreamToAnthropic
       }
 
       // Call upstream with transformed request
@@ -505,24 +529,28 @@ export class ProviderService {
         const latencyMs = Date.now() - start
         const errText = await response.text().catch(() => '')
         return { success: false, latencyMs, modelUsed: modelId, httpStatus: response.status,
-          error: `Upstream HTTP ${response.status}: ${errText.slice(0, 200)}` }
+          error: `Upstream HTTP ${response.status}: ${errText.slice(0, 200)}`,
+          requestUrl: redactUrl(upstreamUrl) }
       }
-
-      // Transform response back to Anthropic format
-      const responseBody = await response.json()
-      const anthropicRes = format === 'openai_chat'
-        ? openaiChatToAnthropic(responseBody, modelId)
-        : openaiResponsesToAnthropic(responseBody, modelId)
 
       const latencyMs = Date.now() - start
 
-      // Validate the final Anthropic response
-      if (anthropicRes.type !== 'message' || !Array.isArray(anthropicRes.content)) {
+      if (!response.body) {
         return { success: false, latencyMs, modelUsed: modelId,
-          error: 'Proxy transform produced invalid Anthropic response' }
+          error: 'Upstream returned no stream body' }
       }
 
-      return { success: true, latencyMs, modelUsed: anthropicRes.model || modelId, httpStatus: response.status }
+      const streamValid = await validateTransformedStream(
+        transformStream(response.body, modelId),
+        AbortSignal.timeout(30000),
+      )
+      if (!streamValid.ok) {
+        return { success: false, latencyMs, modelUsed: modelId, httpStatus: response.status,
+          error: streamValid.error,
+          requestUrl: redactUrl(upstreamUrl) }
+      }
+
+      return { success: true, latencyMs, modelUsed: modelId, httpStatus: response.status, requestUrl: redactUrl(upstreamUrl) }
     } catch (err: unknown) {
       const latencyMs = Date.now() - start
       if (err instanceof DOMException && err.name === 'TimeoutError') {
@@ -540,26 +568,36 @@ function buildDirectTestRequest(
   apiKey: string,
   modelId: string,
   format: ApiFormat,
+  baseUrlMode: 'base' | 'endpoint' = 'base',
 ): { url: string; headers: Record<string, string>; body: Record<string, unknown> } {
   const prompt = 'Say "ok" and nothing else.'
 
   if (format === 'openai_chat') {
     return {
-      url: `${base}/v1/chat/completions`,
+      url: resolveProviderRequestUrl(base, '/v1/chat/completions', baseUrlMode),
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
       body: { model: modelId, max_tokens: 16, messages: [{ role: 'user', content: prompt }] },
     }
   }
   if (format === 'openai_responses') {
     return {
-      url: `${base}/v1/responses`,
+      url: resolveProviderRequestUrl(base, '/v1/responses', baseUrlMode),
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
-      body: { model: modelId, max_output_tokens: 16, input: [{ type: 'message', role: 'user', content: prompt }] },
+      body: {
+        model: modelId,
+        max_output_tokens: 16,
+        input: [{
+          type: 'message',
+          role: 'user',
+          content: [{ type: 'input_text', text: prompt }],
+          status: 'completed',
+        }],
+      },
     }
   }
   // anthropic
   return {
-    url: `${base}/v1/messages`,
+    url: resolveProviderRequestUrl(base, '/v1/messages', baseUrlMode),
     headers: { 'Content-Type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' },
     body: { model: modelId, max_tokens: 16, messages: [{ role: 'user', content: prompt }] },
   }
@@ -573,6 +611,106 @@ function normalizeModelMapping(models: SavedProvider['models']): SavedProvider['
     sonnet: models.sonnet.trim() || main,
     opus: models.opus.trim() || main,
   }
+}
+
+function resolveProviderRequestUrl(
+  baseUrl: string,
+  defaultPath: string,
+  baseUrlMode: 'base' | 'endpoint' = 'base',
+): string {
+  return baseUrlMode === 'endpoint'
+    ? baseUrl
+    : `${baseUrl}${defaultPath}`
+}
+
+function redactUrl(value: string): string {
+  try {
+    const url = new URL(value)
+    for (const key of [...url.searchParams.keys()]) {
+      if (/key|token|secret|auth|password/i.test(key)) {
+        url.searchParams.set(key, '***')
+      }
+    }
+    return url.toString()
+  } catch {
+    return value.replace(/(key|token|secret|auth|password)=([^&\s]+)/gi, '$1=***')
+  }
+}
+
+async function validateTransformedStream(
+  stream: ReadableStream<Uint8Array>,
+  signal: AbortSignal,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const reader = stream.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  let sawMessageStart = false
+  let sawContentOrStop = false
+
+  const abort = new Promise<{ ok: false; error: string }>((resolve) => {
+    if (signal.aborted) {
+      resolve({ ok: false, error: 'Proxy stream validation timed out' })
+      return
+    }
+    signal.addEventListener(
+      'abort',
+      () => resolve({ ok: false, error: 'Proxy stream validation timed out' }),
+      { once: true },
+    )
+  })
+
+  const read = (async (): Promise<{ ok: true } | { ok: false; error: string }> => {
+    try {
+      while (true) {
+        const { done, value } = await reader.read()
+        if (done) break
+
+        buffer += decoder.decode(value, { stream: true })
+        const frames = buffer.split(/\r?\n\r?\n/)
+        buffer = frames.pop() ?? ''
+
+        for (const frame of frames) {
+          const event = parseSseEventName(frame)
+          if (event === 'message_start') sawMessageStart = true
+          if (
+            event === 'content_block_start' ||
+            event === 'content_block_delta' ||
+            event === 'message_stop'
+          ) {
+            sawContentOrStop = true
+          }
+        }
+      }
+
+      const tailEvent = parseSseEventName(buffer)
+      if (tailEvent === 'message_start') sawMessageStart = true
+      if (
+        tailEvent === 'content_block_start' ||
+        tailEvent === 'content_block_delta' ||
+        tailEvent === 'message_stop'
+      ) {
+        sawContentOrStop = true
+      }
+
+      if (!sawMessageStart) return { ok: false, error: 'Proxy stream transform did not emit message_start' }
+      if (!sawContentOrStop) return { ok: false, error: 'Proxy stream transform emitted no content or stop event' }
+      return { ok: true }
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    } finally {
+      reader.releaseLock()
+    }
+  })()
+
+  return Promise.race([read, abort])
+}
+
+function parseSseEventName(frame: string): string {
+  for (const rawLine of frame.split(/\r?\n/)) {
+    const line = rawLine.trim()
+    if (line.startsWith('event:')) return line.slice('event:'.length).trim()
+  }
+  return ''
 }
 
 function isLocalLlamaProvider(provider: SavedProvider): boolean {
