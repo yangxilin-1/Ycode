@@ -118,7 +118,7 @@
                     <a href="#faq" class="text-sm text-gray-300 hover:text-white transition-colors">常见问题</a>
                 </div>
                 <div class="flex items-center gap-4">
-                    <a href="https://web.ycode.com" target="_blank" class="hidden sm:flex text-sm text-gray-300 hover:text-white transition-colors items-center gap-1">
+                    <a href="http://8.136.153.82:3000/" target="_blank" rel="noopener" class="hidden sm:flex text-sm text-gray-300 hover:text-white transition-colors items-center gap-1">
                         <i data-lucide="globe" class="w-4 h-4"></i> 打开网页版
                     </a>
                     <a href="#desktop" class="px-5 py-2 text-sm font-medium rounded-full bg-white text-gray-900 hover:bg-gray-100 transition-all shadow-[0_0_15px_rgba(255,255,255,0.3)] hover:shadow-[0_0_25px_rgba(255,255,255,0.5)]">
@@ -153,7 +153,7 @@
             
             <div class="flex flex-col sm:flex-row justify-center items-center gap-4 opacity-0 animate-fade-in-up delay-300">
                 <!-- Web Version Button -->
-                <a href="https://web.ycode.com" target="_blank" class="group relative flex items-center justify-center gap-2 px-8 py-4 glass border border-blue-500/30 text-white rounded-2xl font-medium text-lg hover:bg-white/5 transition-all shadow-[0_0_15px_rgba(59,130,246,0.1)] hover:shadow-[0_0_25px_rgba(59,130,246,0.2)] w-full sm:w-auto">
+                <a href="http://8.136.153.82:3000/" target="_blank" rel="noopener" class="group relative flex items-center justify-center gap-2 px-8 py-4 glass border border-blue-500/30 text-white rounded-2xl font-medium text-lg hover:bg-white/5 transition-all shadow-[0_0_15px_rgba(59,130,246,0.1)] hover:shadow-[0_0_25px_rgba(59,130,246,0.2)] w-full sm:w-auto">
                     <i data-lucide="globe" class="w-5 h-5 text-blue-400"></i>
                     <span>立即访问网页版</span>
                 </a>
@@ -180,7 +180,7 @@
                         </div>
                         <div class="flex-1 max-w-sm mx-4 bg-gray-900 rounded-md h-6 flex items-center px-3 border border-gray-800 justify-center">
                             <i data-lucide="lock" class="w-3 h-3 text-gray-500 mr-2"></i>
-                            <span class="text-xs text-gray-400 font-mono">web.ycode.com / 本地工作区</span>
+                            <span class="text-xs text-gray-400 font-mono">8.136.153.82:3000 / 本地工作区</span>
                         </div>
                         <div class="w-12"></div> <!-- Spacer for symmetry -->
                     </div>
@@ -241,7 +241,7 @@
                                 <div class="w-3 h-3 rounded-full bg-green-500/80"></div>
                             </div>
                             <div class="flex-1 max-w-[200px] mx-4 bg-gray-900 rounded h-6 flex items-center px-3 border border-gray-800">
-                                <span class="text-xs text-gray-400">web.ycode.com</span>
+                                <span class="text-xs text-gray-400">8.136.153.82:3000</span>
                             </div>
                         </div>
                         <div class="aspect-video bg-[#0a0a0a] relative flex items-center justify-center p-8">
@@ -284,7 +284,7 @@
                             <span>支持所有主流现代浏览器，不受系统限制</span>
                         </li>
                     </ul>
-                    <a href="https://web.ycode.com" target="_blank" class="inline-flex items-center gap-2 px-6 py-3 bg-white/10 hover:bg-white/20 text-white rounded-xl font-medium transition-colors border border-white/10 group">
+                    <a href="http://8.136.153.82:3000/" target="_blank" rel="noopener" class="inline-flex items-center gap-2 px-6 py-3 bg-white/10 hover:bg-white/20 text-white rounded-xl font-medium transition-colors border border-white/10 group">
                         <span>立即访问网页版</span>
                         <i data-lucide="arrow-right" class="w-4 h-4 group-hover:translate-x-1 transition-transform"></i>
                     </a>
@@ -352,10 +352,10 @@
                     </div>
                     <h3 class="text-2xl font-bold mb-2 relative z-10">Windows</h3>
                     <p class="text-gray-400 mb-8 relative z-10">Windows 10 及以上版本 (64-bit)</p>
-                    <button class="w-full py-4 bg-white/5 hover:bg-white/10 border border-white/10 rounded-xl font-medium transition-colors flex items-center justify-center gap-2 relative z-10 group">
+                    <a href="http://8.136.153.82/download/Ycode.exe" class="w-full py-4 bg-white/5 hover:bg-white/10 border border-white/10 rounded-xl font-medium transition-colors flex items-center justify-center gap-2 relative z-10 group">
                         <i data-lucide="download" class="w-5 h-5 text-gray-400 group-hover:text-white transition-colors"></i>
                         <span>下载 .exe 安装包</span>
-                    </button>
+                    </a>
                 </div>
 
                 <!-- macOS Download -->
@@ -370,12 +370,12 @@
                     <p class="text-gray-400 mb-8 relative z-10">macOS 11.0 及以上版本</p>
                     
                     <div class="w-full flex flex-col gap-3 relative z-10">
-                        <button class="w-full py-4 bg-white/5 hover:bg-white/10 border border-white/10 rounded-xl font-medium transition-colors flex items-center justify-center gap-2 group">
+                        <button type="button" disabled class="w-full py-4 bg-white/5 border border-white/10 rounded-xl font-medium transition-colors flex items-center justify-center gap-2 group opacity-50 cursor-not-allowed">
                             <i data-lucide="cpu" class="w-5 h-5 text-gray-400 group-hover:text-white transition-colors"></i>
-                            <span>下载 Apple Silicon (M1/M2/M3)</span>
+                            <span>Apple Silicon 待发布</span>
                         </button>
-                        <button class="w-full py-3 bg-transparent hover:bg-white/5 rounded-xl font-medium text-sm text-gray-400 hover:text-white transition-colors">
-                            下载 Intel 芯片版
+                        <button type="button" disabled class="w-full py-3 bg-transparent rounded-xl font-medium text-sm text-gray-500 transition-colors cursor-not-allowed">
+                            Intel 芯片版待发布
                         </button>
                     </div>
                 </div>
@@ -391,7 +391,7 @@
                 <span class="font-bold text-lg">Ycode</span>
             </div>
             <div class="text-gray-500 text-sm flex gap-4">
-                <a href="https://web.ycode.com" target="_blank" class="hover:text-white transition-colors">Web 版入口</a>
+                <a href="http://8.136.153.82:3000/" target="_blank" rel="noopener" class="hover:text-white transition-colors">Web 版入口</a>
                 <span>|</span>
                 <span>&copy; <script>document.write(new Date().getFullYear())</script> Ycode Team. All rights reserved.</span>
             </div>
@@ -405,6 +405,9 @@
 
     <!-- Scripts -->
     <script>
+        const WEB_APP_URL = 'http://8.136.153.82:3000/';
+        const WINDOWS_DOWNLOAD_URL = 'http://8.136.153.82/download/Ycode.exe';
+
         // Initialize Icons
         lucide.createIcons();
 
@@ -442,16 +445,16 @@
                 btnText.textContent = '下载 Windows 版';
                 btnIcon.setAttribute('data-lucide', 'monitor');
                 msg.textContent = '已自动为您匹配 Windows 版本';
-                primaryBtn.onclick = () => { window.location.hash = '#desktop'; };
+                primaryBtn.onclick = () => { window.location.href = WINDOWS_DOWNLOAD_URL; };
             } else if (os === 'macos') {
                 btnText.textContent = '下载 macOS 版';
                 btnIcon.setAttribute('data-lucide', 'apple');
-                msg.textContent = '已自动为您匹配 macOS 版本';
+                msg.textContent = 'macOS 版本待发布，请先使用网页版';
                 primaryBtn.onclick = () => { window.location.hash = '#desktop'; };
             } else if (os === 'linux') {
                 btnText.textContent = '下载 Linux 版';
                 btnIcon.setAttribute('data-lucide', 'terminal');
-                msg.textContent = '已自动为您匹配 Linux 版本';
+                msg.textContent = 'Linux 版本待发布，请先使用网页版';
                 primaryBtn.onclick = () => { window.location.hash = '#desktop'; };
             } else {
                 btnText.textContent = '前往下载中心';
