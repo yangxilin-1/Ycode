@@ -605,6 +605,7 @@ function ProviderFormModal({ open, onClose, mode, provider }: ProviderFormProps)
           baseUrl: baseUrl.trim(),
           modelId: normalizedModels.main,
           apiFormat,
+          baseUrlMode,
         })
       } else {
         if (!apiKey.trim()) return

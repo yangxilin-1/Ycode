@@ -209,6 +209,12 @@ Write-Step "Building Windows desktop app for $targetTriple"
 
 Push-Location $desktopDir
 try {
+  Write-Step 'Regenerating Tauri icons from src-tauri\app-icon.png'
+  & bunx tauri icon '.\src-tauri\app-icon.png'
+  if ($LASTEXITCODE -ne 0) {
+    throw "[build-windows-x64] tauri icon failed (exit $LASTEXITCODE)"
+  }
+
   $env:TAURI_ENV_TARGET_TRIPLE = $targetTriple
   & bunx @tauriBuildArgs
   if ($LASTEXITCODE -ne 0) {
