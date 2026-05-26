@@ -114,6 +114,129 @@ describe('ChatEngine', () => {
     })
   })
 
+  test('preserves assistant thinking blocks across chat tool turns', async () => {
+    const { sessionId } = await sessionService.createSession(undefined, 'chat')
+    const requests: ChatModelRequest[] = []
+
+    const snapshot: RuntimeProviderSnapshot = {
+      providerId: 'deepseek',
+      providerName: 'DeepSeek',
+      apiFormat: 'anthropic',
+      baseUrl: 'https://api.deepseek.com/anthropic',
+      model: 'DeepSeek-V3.2',
+      auth: { type: 'api-key', value: 'sk-test' },
+      createdAt: new Date().toISOString(),
+    }
+
+    const providerAdapter = {
+      async resolveSnapshot() {
+        return snapshot
+      },
+      async *stream(request: ChatModelRequest) {
+        requests.push(request)
+        if (requests.length === 1) {
+          yield { event: 'message_start', data: { message: { usage: { input_tokens: 4 } } } }
+          yield {
+            event: 'content_block_start',
+            data: { index: 0, content_block: { type: 'thinking', thinking: '' } },
+          }
+          yield {
+            event: 'content_block_delta',
+            data: { index: 0, delta: { type: 'thinking_delta', thinking: 'Need weather tool.' } },
+          }
+          yield {
+            event: 'content_block_delta',
+            data: { index: 0, delta: { type: 'signature_delta', signature: 'sig-1' } },
+          }
+          yield { event: 'content_block_stop', data: { index: 0 } }
+          yield {
+            event: 'content_block_start',
+            data: {
+              index: 1,
+              content_block: { type: 'tool_use', id: 'toolu_weather', name: 'get_weather', input: {} },
+            },
+          }
+          yield {
+            event: 'content_block_delta',
+            data: { index: 1, delta: { type: 'input_json_delta', partial_json: '{"location":"Shanghai"}' } },
+          }
+          yield { event: 'content_block_stop', data: { index: 1 } }
+          yield { event: 'message_stop', data: {} }
+          return
+        }
+
+        yield { event: 'content_block_start', data: { index: 0, content_block: { type: 'text', text: '' } } }
+        yield {
+          event: 'content_block_delta',
+          data: { index: 0, delta: { type: 'text_delta', text: 'Weather checked.' } },
+        }
+        yield { event: 'content_block_stop', data: { index: 0 } }
+        yield { event: 'message_stop', data: {} }
+      },
+    }
+
+    const chatToolRuntime = {
+      getDefinitions() {
+        return [{
+          name: 'get_weather',
+          description: 'Get weather',
+          risk: 'read',
+          input_schema: {
+            type: 'object',
+            required: ['location'],
+            properties: { location: { type: 'string' } },
+          },
+        }]
+      },
+      getRisk() {
+        return 'read'
+      },
+      async execute() {
+        return { content: 'Weather: clear' }
+      },
+    }
+
+    const engine = new ChatEngine({
+      providerAdapter: providerAdapter as any,
+      sessionStore: sessionService as any,
+      chatToolRuntime: chatToolRuntime as any,
+    })
+
+    for await (const _event of engine.sendMessage({
+      sessionId,
+      content: '查上海天气',
+      signal: new AbortController().signal,
+      settings: { mode: 'chat' },
+    })) {
+      // drain
+    }
+
+    expect(requests).toHaveLength(2)
+    expect(requests[1]!.messages.at(-2)).toMatchObject({
+      role: 'assistant',
+      content: [
+        { type: 'thinking', thinking: 'Need weather tool.', signature: 'sig-1' },
+        {
+          type: 'tool_use',
+          id: 'toolu_weather',
+          name: 'get_weather',
+          input: { location: 'Shanghai' },
+        },
+      ],
+    })
+
+    const persisted = await sessionService.getSessionMessages(sessionId)
+    expect(persisted[1]?.content).toEqual([
+      { type: 'thinking', thinking: 'Need weather tool.', signature: 'sig-1' },
+      {
+        type: 'tool_use',
+        id: 'toolu_weather',
+        name: 'get_weather',
+        input: { location: 'Shanghai' },
+      },
+    ])
+  })
+
   test('recovers chat max_tokens turns before completing', async () => {
     const { sessionId } = await sessionService.createSession(undefined, 'chat')
     const requests: ChatModelRequest[] = []

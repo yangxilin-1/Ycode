@@ -68,6 +68,11 @@ type ActiveToolBlock = {
   initialInput: Record<string, unknown>
 }
 
+type ActiveThinkingBlock = {
+  thinking: string
+  signature?: string
+}
+
 type SyntheticToolCallResult = {
   parentUuid: string | null
   toolCall: ToolCall
@@ -402,6 +407,7 @@ export class ChatEngine implements ConversationEngine {
     const assistantBlocks: ChatContentBlock[] = []
     const toolCalls: ToolCall[] = []
     const activeToolBlocks = new Map<number, ActiveToolBlock>()
+    const activeThinkingBlocks = new Map<number, ActiveThinkingBlock>()
     const activeBlockTypes = new Map<number, 'text' | 'thinking' | 'tool_use'>()
     let currentText = ''
     let failed = false
@@ -449,6 +455,7 @@ export class ChatEngine implements ConversationEngine {
         snapshot: args.snapshot,
         usage: args.usage,
         activeToolBlocks,
+        activeThinkingBlocks,
         activeBlockTypes,
         appendText(text) {
           currentText += text
@@ -469,6 +476,9 @@ export class ChatEngine implements ConversationEngine {
             input: toolCall.input,
           })
           toolCalls.push(toolCall)
+        },
+        addThinkingBlock(block) {
+          assistantBlocks.push(block)
         },
       })
 
@@ -761,11 +771,13 @@ type TranslateContext = {
   snapshot: RuntimeProviderSnapshot
   usage: TokenUsage
   activeToolBlocks: Map<number, ActiveToolBlock>
+  activeThinkingBlocks: Map<number, ActiveThinkingBlock>
   activeBlockTypes: Map<number, 'text' | 'thinking' | 'tool_use'>
   appendText(text: string): void
   closeTextBlock(): void
   setStopReason(reason: string | null): void
   addToolCall(toolCall: ToolCall): void
+  addThinkingBlock(block: ChatContentBlock): void
 }
 
 function translateModelEvent(
@@ -793,6 +805,10 @@ function translateModelEvent(
       if (block.type === 'thinking') {
         const index = numberFromUnknown(event.data.index) ?? 0
         context.activeBlockTypes.set(index, 'thinking')
+        context.activeThinkingBlocks.set(index, {
+          thinking: typeof block.thinking === 'string' ? block.thinking : '',
+          signature: typeof block.signature === 'string' ? block.signature : undefined,
+        })
         return []
       }
 
@@ -832,7 +848,19 @@ function translateModelEvent(
       }
 
       if (delta.type === 'thinking_delta' && typeof delta.thinking === 'string') {
+        const index = numberFromUnknown(event.data.index) ?? 0
+        const thinking = context.activeThinkingBlocks.get(index) ?? { thinking: '' }
+        thinking.thinking += delta.thinking
+        context.activeThinkingBlocks.set(index, thinking)
         return [{ type: 'thinking', text: delta.thinking }]
+      }
+
+      if (delta.type === 'signature_delta' && typeof delta.signature === 'string') {
+        const index = numberFromUnknown(event.data.index) ?? 0
+        const thinking = context.activeThinkingBlocks.get(index) ?? { thinking: '' }
+        thinking.signature = `${thinking.signature ?? ''}${delta.signature}`
+        context.activeThinkingBlocks.set(index, thinking)
+        return []
       }
 
       if (delta.type === 'input_json_delta' && typeof delta.partial_json === 'string') {
@@ -867,6 +895,19 @@ function translateModelEvent(
           toolUseId: tool.id,
           input,
         }]
+      }
+
+      if (blockType === 'thinking') {
+        const thinking = context.activeThinkingBlocks.get(index)
+        context.activeThinkingBlocks.delete(index)
+        if (thinking?.thinking) {
+          context.addThinkingBlock({
+            type: 'thinking',
+            thinking: thinking.thinking,
+            ...(thinking.signature ? { signature: thinking.signature } : {}),
+          })
+        }
+        return []
       }
 
       return []
@@ -1110,6 +1151,18 @@ function normalizeHistoryContent(
           },
         })
       }
+      continue
+    }
+
+    if (
+      block.type === 'thinking' &&
+      typeof block.thinking === 'string'
+    ) {
+      blocks.push({
+        type: 'thinking',
+        thinking: block.thinking,
+        ...(typeof block.signature === 'string' ? { signature: block.signature } : {}),
+      })
       continue
     }
 

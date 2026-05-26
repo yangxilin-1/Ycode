@@ -86,6 +86,14 @@ DOCUMENT_CRAFT_PATTERN = re.compile(
     r"标题|题目|开头|结尾|段落|结构|主题|主线|视角|篇幅|字数|提纲|中心思想)",
     re.IGNORECASE,
 )
+DOCUMENT_CREATE_PATTERN = re.compile(
+    r"("
+    r"(?:生成|创建|制作|导出|下载|写成|整理成|保存为|做成|产出|输出).{0,16}(?:word|docx|文档|报告|方案|计划书|总结|邮件|通知|公告|纪要|论文|作文)"
+    r"|(?:word|docx).{0,16}(?:生成|创建|制作|导出|下载|写|保存)"
+    r"|(?:写|起草|撰写|生成|整理).{0,16}(?:报告|方案|计划书|总结|文档|邮件|通知|公告|会议纪要|纪要|论文|作文)"
+    r")",
+    re.IGNORECASE,
+)
 NON_DOCUMENT_DOMAIN_PATTERN = re.compile(
     r"(按钮|页面|界面|弹窗|侧边栏|列表|颜色模式|深色模式|浅色模式|前端|后端|代码|"
     r"接口|数据库|搜索|天气|股价|新闻|网页|链接|网址|浏览器|定位|模型)",
@@ -202,6 +210,19 @@ def route_tools(user_input: str, **_kwargs) -> ToolRoutingResult:
             reason="基于现有对话上下文即可回答",
         )
 
+    if DOCUMENT_CREATE_PATTERN.search(text):
+        hints = _generate_soft_hints(text, followup_search_topic=followup_search_topic)
+        hints.append("用户要求生成可下载 Word/docx/正式文档；必须调用 write_document，不能只在聊天里说明，也不要道歉。")
+        hints.append("write_document 的 content 参数要写完整 HTML 正文，生成后再用简短文字告知已完成。")
+        return ToolRoutingResult(
+            mode=ToolRouteMode.ALL,
+            hints=hints,
+            default_search=False,
+            must_search=False,
+            prefetch=[],
+            reason="明确的文档/Word 生成请求",
+        )
+
     conversation_context = str(_kwargs.get("conversation_context") or "").strip()
     recent_assistant_content = str(_kwargs.get("recent_assistant_content") or "").strip()
     if _is_context_followup(text) and conversation_context and not recent_assistant_content:
@@ -241,13 +262,13 @@ def route_tools(user_input: str, **_kwargs) -> ToolRoutingResult:
     if _is_pure_code(text):
         return ToolRoutingResult(mode=ToolRouteMode.NONE, reason="代码生成/调试")
 
-    # ── 其余所有场景：默认普通对话，不启用工具，保持真流式输出 ──
+    # ── 其余场景：默认把工具交给模型自主决策。QueryEngine 仍会保持普通回答真流式输出。 ──
     return ToolRoutingResult(
-        mode=ToolRouteMode.NONE,
-        hints=[],
+        mode=ToolRouteMode.ALL,
+        hints=_generate_soft_hints(text, followup_search_topic=followup_search_topic),
         default_search=False,
         prefetch=[],
-        reason="默认普通对话，不启用工具",
+        reason="默认启用工具定义，由模型自主决定是否调用",
     )
 
 
@@ -372,8 +393,8 @@ def _generate_soft_hints(text: str, *, followup_search_topic: str = "") -> list[
         hints.append("用户提供了 URL，考虑 web_fetch 读取内容。")
 
     # 文档写作
-    if re.search(r"(写|起草|撰写|生成|整理).{0,12}(报告|方案|计划|总结|文档|邮件|纪要)", text, re.IGNORECASE):
-        hints.append("用户需要正式文档，考虑 write_document。")
+    if DOCUMENT_CREATE_PATTERN.search(text):
+        hints.append("用户需要生成正式文档或 Word/docx 文件，优先调用 write_document。")
 
     # 图片需求
     if re.search(r"(找|搜|看看|给我|展示).{0,6}(图片|照片|图)|长什么样|什么样子", text, re.IGNORECASE):

@@ -82,9 +82,7 @@ def _load_weather_settings() -> dict[str, Any]:
     qweather_private_key = str(
         env_values.get("WEATHER_QWEATHER_PRIVATE_KEY") or env_values.get("QWEATHER_PRIVATE_KEY") or ""
     ).strip()
-    qweather_private_key_path = str(
-        env_values.get("WEATHER_QWEATHER_PRIVATE_KEY_PATH") or env_values.get("QWEATHER_PRIVATE_KEY_PATH") or ""
-    ).strip()
+    qweather_private_key_path = str(env_values.get("WEATHER_QWEATHER_PRIVATE_KEY_PATH") or "").strip()
     amap_key = (
         str(env_values.get("WEATHER_AMAP_KEY") or "").strip()
         or str(env_values.get("AMAP_WEB_SERVICE_KEY") or "").strip()
@@ -687,12 +685,58 @@ class WeatherFetchTool(BaseTool):
 
         private_key_path = str(qweather_settings.get("private_key_path") or "").strip()
         if not private_key_path:
-            raise WeatherProviderError("和风天气 JWT 私钥未配置", fallback_to_amap=False)
+            raise WeatherProviderError("和风天气 JWT 私钥未配置", fallback_to_amap=True)
 
-        try:
-            return Path(private_key_path).read_text(encoding="utf-8").strip()
-        except Exception as exc:
-            raise WeatherProviderError(f"和风天气 JWT 私钥读取失败：{exc}", fallback_to_amap=False) from exc
+        checked_paths = WeatherFetchTool._qweather_private_key_path_candidates(private_key_path)
+        for candidate in checked_paths:
+            try:
+                if candidate.exists():
+                    return candidate.read_text(encoding="utf-8").strip()
+            except Exception as exc:
+                raise WeatherProviderError(
+                    f"和风天气 JWT 私钥读取失败：{exc}",
+                    fallback_to_amap=True,
+                ) from exc
+
+        checked_text = "，".join(str(path) for path in checked_paths)
+        raise WeatherProviderError(
+            f"和风天气 JWT 私钥读取失败：找不到 {private_key_path}。已检查：{checked_text}",
+            fallback_to_amap=True,
+        )
+
+    @staticmethod
+    def _qweather_private_key_path_candidates(private_key_path: str) -> list[Path]:
+        raw_path = Path(private_key_path).expanduser()
+        if raw_path.is_absolute():
+            return [raw_path]
+
+        module_path = Path(__file__).resolve()
+        tools_dir = module_path.parent
+        app_root = tools_dir.parent
+        backend_root = app_root.parent
+        project_root = backend_root.parent
+        workspace_root = project_root.parent
+
+        bases = [
+            Path.cwd(),
+            project_root,
+            backend_root,
+            app_root,
+            tools_dir,
+            workspace_root,
+        ]
+        candidates = [base / raw_path for base in bases]
+        candidates.append(tools_dir / raw_path.name)
+
+        unique: list[Path] = []
+        seen: set[str] = set()
+        for candidate in candidates:
+            key = str(candidate)
+            if key in seen:
+                continue
+            unique.append(candidate)
+            seen.add(key)
+        return unique
 
     def _raise_qweather_error(self, status_code: int, payload: dict[str, Any]) -> None:
         error_block = payload.get("error") if isinstance(payload, dict) else None

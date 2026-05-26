@@ -11,6 +11,7 @@ import rehypeKatex from "rehype-katex";
 import { Bot, Copy, Check } from "lucide-react";
 import { StreamingTaskStatus } from "./ToolCallBlock";
 import ThinkingBlock from "./ThinkingBlock";
+import { InlineFinalToolDisplays } from "./ToolResultDisplay";
 import { MarkdownImage, MarkdownLink, ParagraphBlock } from "./markdownRenderers";
 import useChatStore from "../../stores/chatStore";
 import { getCodeLanguageInfo } from "../../lib/codeHighlight";
@@ -103,6 +104,8 @@ export default function StreamingMessage() {
         <div style={{ marginBottom: "12px" }}>
           <StreamingTaskStatus toolCalls={activeToolCalls} hasContent={Boolean(streamBuffer)} />
         </div>
+
+        <InlineFinalToolDisplays toolCalls={activeToolCalls} />
 
         {streamBuffer ? (
           <>

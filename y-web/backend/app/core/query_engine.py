@@ -306,9 +306,14 @@ class QueryEngine:
 
         # ── 步骤3：构建消息列表 ──
         tool_enabled = bool(tools) and await self.provider.resolve_tool_support(model)
-        # 对可用工具的请求，先隐藏首轮草稿文本，避免用户看到
-        # “先说做不到，后面又调用工具完成”的中间态回答。
-        defer_visible_text_until_iteration_complete = tool_enabled
+        # 只有明确需要搜索/工具的场景才隐藏首轮草稿文本，避免用户看到
+        # “先说一段话，后面又调用工具”的中间态。普通知识问答即使误入
+        # 工具候选分支，也应保持 text_delta 真流式输出。
+        defer_visible_text_until_iteration_complete = tool_enabled and (
+            tool_route.default_search
+            or tool_route.must_search
+            or bool(tool_route.prefetch)
+        )
         tool_defs = (
             [ToolDefinition(name=t.name, description=t.description, parameters=t.parameters) for t in tools]
             if tool_enabled else []
@@ -1150,8 +1155,10 @@ class QueryEngine:
             "# 工具使用\n"
             "默认先查证再回答；只有纯计算/代码/改写/创作/明显上下文跟进/格式整理/主观判断可直接答。\n"
             "- 事实/时效 → smart_search；天气 → weather_fetch；URL → web_fetch\n"
+            "- 用户要求生成/导出/下载 Word、docx、报告、方案、总结、邮件、纪要、作文等正式文档 → 必须调用 write_document\n"
             "- 同一主题最多搜两次，首搜有结果就直接回答\n"
             "- 需要正文细节用 web_fetch，别反复换关键词重搜\n"
+            "- 如果 write_document 可用，不要说无法生成 Word/docx；直接用完整 HTML 正文调用工具\n"
             "- 不要解释工具调用过程，不要重复调用相同参数\n"
             "\n"
             "# 图片判断\n"

@@ -12,6 +12,7 @@ import rehypeKatex from "rehype-katex";
 import { Copy, Check, Bot, FileText, Layers, Zap } from "lucide-react";
 import ThinkingBlock from "./ThinkingBlock";
 import { ToolCallList } from "./ToolCallBlock";
+import { InlineFinalToolDisplays } from "./ToolResultDisplay";
 import { MarkdownImage, MarkdownLink, ParagraphBlock } from "./markdownRenderers";
 import { getCodeLanguageInfo } from "../../lib/codeHighlight";
 
@@ -134,6 +135,8 @@ export default function MessageBubble({ message }) {
                 <ToolCallList toolCalls={toolCalls} />
               </div>
             )}
+
+            <InlineFinalToolDisplays toolCalls={toolCalls} />
 
             {/* 文字内容 */}
             {content && (

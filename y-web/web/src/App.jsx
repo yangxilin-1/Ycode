@@ -3,7 +3,7 @@
  */
 import { useEffect, useRef, useCallback, useState } from "react";
 import "katex/dist/katex.min.css";
-import { init as initSSE, sendChat, cancelChat, warmupStoredLocation, isReady } from "./lib/sse";
+import { init as initSSE, sendChat, cancelChat, warmupBrowserLocation, isReady } from "./lib/sse";
 import { apiUrl, fetchConversations, createConversation, fetchConversation } from "./lib/api";
 import useChatStore from "./stores/chatStore";
 import useSettingsStore from "./stores/settingsStore";
@@ -15,7 +15,7 @@ import MessageBubble from "./components/chat/MessageBubble";
 import StreamingMessage from "./components/chat/StreamingMessage";
 import ChatInput from "./components/input/ChatInput";
 
-import { ChevronRight, RefreshCw, AlertTriangle } from "lucide-react";
+import { Menu, RefreshCw, AlertTriangle } from "lucide-react";
 
 const ERR_CFG = {
   rate_limit:       { label: "请求频率超限", hint: "稍等片刻后重试", color: "var(--amber)", canRetry: true },
@@ -85,7 +85,12 @@ function ErrorBanner({ error, errorType, onRetry, onDismiss }) {
 export default function App() {
   const [conversations, setConversations] = useState([]);
   const [activeConvId, setActiveConvId] = useState(null);
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [isMobile, setIsMobile] = useState(() => (
+    typeof window !== "undefined" ? window.matchMedia("(max-width: 760px)").matches : false
+  ));
+  const [sidebarOpen, setSidebarOpen] = useState(() => (
+    typeof window !== "undefined" ? !window.matchMedia("(max-width: 760px)").matches : true
+  ));
   const endRef = useRef(null);
   const scrollContainerRef = useRef(null);
   const instantScrollRef = useRef(false);
@@ -106,9 +111,40 @@ export default function App() {
 
   useEffect(() => {
     initSSE(handleWsEvent);
-    warmupStoredLocation().catch(() => {});
+    warmupBrowserLocation().catch(() => {});
     loadAll();
     loadConvList();
+  }, []);
+
+  useEffect(() => {
+    const media = window.matchMedia("(max-width: 760px)");
+    const applyViewport = () => {
+      const visualHeight = window.visualViewport?.height || window.innerHeight;
+      document.documentElement.style.setProperty("--app-height", `${Math.round(visualHeight)}px`);
+    };
+    const onMediaChange = (event) => {
+      setIsMobile(event.matches);
+      setSidebarOpen(!event.matches);
+      applyViewport();
+    };
+
+    setIsMobile(media.matches);
+    setSidebarOpen(!media.matches);
+    applyViewport();
+
+    media.addEventListener?.("change", onMediaChange);
+    window.addEventListener("resize", applyViewport);
+    window.addEventListener("orientationchange", applyViewport);
+    window.visualViewport?.addEventListener("resize", applyViewport);
+    window.visualViewport?.addEventListener("scroll", applyViewport);
+
+    return () => {
+      media.removeEventListener?.("change", onMediaChange);
+      window.removeEventListener("resize", applyViewport);
+      window.removeEventListener("orientationchange", applyViewport);
+      window.visualViewport?.removeEventListener("resize", applyViewport);
+      window.visualViewport?.removeEventListener("scroll", applyViewport);
+    };
   }, []);
 
   useEffect(() => {
@@ -172,6 +208,7 @@ export default function App() {
         attachments: m.attachments || [],
         toolCalls: m.tool_calls || [],
       })));
+      if (isMobile) setSidebarOpen(false);
     } catch (e) { console.error(e); }
   };
 
@@ -203,17 +240,30 @@ export default function App() {
   }, [lastUserInput, isStreaming, conversationId, activeModel, clearError, addUserMessage, startStreaming]);
 
   return (
-    <div style={{ 
-      display: "flex", height: "100vh", 
+    <div className="app-shell" style={{
+      display: "flex", height: "var(--app-height, 100dvh)",
+      minHeight: "var(--app-height, 100dvh)",
       background: "var(--bg)", 
       backgroundImage: "radial-gradient(at 0% 0%, rgba(99, 102, 241, 0.05) 0px, transparent 40%), radial-gradient(at 100% 100%, rgba(16, 185, 129, 0.03) 0px, transparent 40%)",
       backgroundAttachment: "fixed",
       overflow: "hidden" 
     }}>
       {/* 侧边栏 */}
-      <div style={{
-        width: sidebarOpen ? 280 : 0, flexShrink: 0, overflow: "hidden", // 宽度调整到 280px
-        transition: "width 0.25s cubic-bezier(0.4,0,0.2,1)",
+      {isMobile && sidebarOpen && (
+        <button
+          className="mobile-sidebar-backdrop"
+          aria-label="关闭侧边栏"
+          onClick={() => setSidebarOpen(false)}
+        />
+      )}
+      <div className={isMobile ? "sidebar-mobile-shell" : ""} style={{
+        width: isMobile ? 300 : (sidebarOpen ? 280 : 0),
+        flexShrink: 0,
+        overflow: "hidden",
+        transition: isMobile
+          ? "transform 0.24s cubic-bezier(0.16,1,0.3,1)"
+          : "width 0.25s cubic-bezier(0.4,0,0.2,1)",
+        transform: isMobile && !sidebarOpen ? "translateX(-104%)" : "translateX(0)",
       }}>
         <div style={{ width: 280, height: "100%" }}>
           <Sidebar 
@@ -227,10 +277,10 @@ export default function App() {
       </div>
 
       {/* 主区域 */}
-      <main style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", overflow: "hidden", position: "relative" }}>
+      <main style={{ flex: 1, minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden", position: "relative" }}>
         {/* 悬浮的顶部工具栏 (透明，不破坏全屏感) */}
         <div style={{
-          position: "absolute", top: 16, left: 16, right: 24,
+          position: "absolute", top: isMobile ? "max(10px, env(safe-area-inset-top))" : 16, left: isMobile ? 12 : 16, right: isMobile ? 12 : 24,
           display: "flex", alignItems: "center", justifyContent: "space-between",
           zIndex: 20, pointerEvents: "none", // 让容器本身不阻挡点击
         }}>
@@ -239,10 +289,11 @@ export default function App() {
             {!sidebarOpen && (
               <button
                 onClick={() => setSidebarOpen(true)}
-                title="展开侧边栏 (Ctrl+\\)"
+                title={isMobile ? "打开侧边栏" : "展开侧边栏 (Ctrl+\\)"}
+                aria-label={isMobile ? "打开侧边栏" : "展开侧边栏"}
                 style={{
                   pointerEvents: "auto",
-                  width: 40, height: 40, borderRadius: "12px",
+                  width: isMobile ? 42 : 40, height: isMobile ? 42 : 40, borderRadius: "12px",
                   border: "1px solid rgba(226, 232, 240, 0.8)",
                   background: "rgba(255, 255, 255, 0.9)",
                   color: "var(--text-2)", display: "flex", alignItems: "center",
@@ -254,7 +305,7 @@ export default function App() {
                 onMouseEnter={(e) => { e.currentTarget.style.background = "#ffffff"; e.currentTarget.style.color = "var(--accent)"; e.currentTarget.style.transform = "translateY(-1px)"; }}
                 onMouseLeave={(e) => { e.currentTarget.style.background = "rgba(255, 255, 255, 0.9)"; e.currentTarget.style.color = "var(--text-2)"; e.currentTarget.style.transform = "translateY(0)"; }}
               >
-                <ChevronRight size={20} />
+                {isMobile ? <Menu size={20} /> : <Menu size={20} />}
               </button>
             )}
           </div>
@@ -264,7 +315,8 @@ export default function App() {
         {/* 消息流 / 初始内容 */}
         <div
           ref={scrollContainerRef}
-          style={{ flex: 1, overflow: "auto", display: "flex", flexDirection: "column", position: "relative" }}
+          className="chat-scroll"
+          style={{ flex: 1, minHeight: 0, overflow: "auto", display: "flex", flexDirection: "column", position: "relative" }}
         >
           
           {messages.length === 0 && !isStreaming ? (
@@ -272,7 +324,8 @@ export default function App() {
             <div style={{ 
               flex: 1, display: "flex", flexDirection: "column", 
               alignItems: "center", justifyContent: "center", 
-              paddingBottom: "10vh", width: "100%", maxWidth: "800px", margin: "0 auto",
+              padding: isMobile ? "72px 14px max(14px, env(safe-area-inset-bottom))" : "0 0 10vh",
+              width: "100%", maxWidth: "800px", margin: "0 auto",
               animation: "fade-in 0.5s cubic-bezier(0.16, 1, 0.3, 1)",
             }}>
               <WelcomeScreen onSendMessage={handleQuickSend} />
@@ -294,10 +347,10 @@ export default function App() {
 
         {/* 对话状态下的底部输入框 */}
         {(messages.length > 0 || isStreaming) && (
-          <div style={{ 
+          <div className="chat-input-dock" style={{
             animation: "slide-up 0.4s cubic-bezier(0.16, 1, 0.3, 1)",
             background: "linear-gradient(to bottom, rgba(248,250,252,0) 0%, rgba(248,250,252,0.8) 30%, var(--bg) 100%)",
-            paddingTop: "20px",
+            paddingTop: isMobile ? "10px" : "20px",
             flexShrink: 0
           }}>
             <ChatInput />
@@ -307,7 +360,7 @@ export default function App() {
 
       {/* 文档面板 */}
       {documentPanelOpen && (
-        <DocumentPanel />
+        <DocumentPanel isMobile={isMobile} />
       )}
     </div>
   );

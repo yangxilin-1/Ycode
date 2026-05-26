@@ -5,10 +5,11 @@
 
 **原因**：`ANTHROPIC_BASE_URL` 配置不正确，API 端点返回的不是 Anthropic 协议格式的 JSON，而是 HTML 页面或其他格式。
 
-本项目使用 **Anthropic Messages API 协议**，`ANTHROPIC_BASE_URL` 必须指向一个兼容 Anthropic `/v1/messages` 接口的端点。Anthropic SDK 会自动在 base URL 后面拼接 `/v1/messages`，所以：
+本项目使用 **Anthropic Messages API 协议**，`ANTHROPIC_BASE_URL` 可以填写 Anthropic 兼容接口的 base URL。程序会在后面补 `/v1/messages`；如果你已经填写了完整的 `/v1/messages` endpoint，则不会重复拼接。
 
 - MiniMax：`ANTHROPIC_BASE_URL=https://api.minimaxi.com/anthropic` ✅
 - OpenRouter：`ANTHROPIC_BASE_URL=https://openrouter.ai/api` ✅
+- 官方 Anthropic：`ANTHROPIC_BASE_URL=https://api.anthropic.com/v1/messages` ✅
 - OpenRouter 错误写法：`ANTHROPIC_BASE_URL=https://openrouter.ai/anthropic` ❌（返回 HTML）
 
 如果你的模型供应商只支持 OpenAI 协议，需要通过 LiteLLM 等代理做协议转换，详见 [第三方模型使用指南](./third-party-models.md)。

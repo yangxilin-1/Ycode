@@ -78,6 +78,11 @@ type ActiveToolBlock = {
   initialInput: Record<string, unknown>
 }
 
+type ActiveThinkingBlock = {
+  thinking: string
+  signature?: string
+}
+
 type ParsedToolInput = {
   input: Record<string, unknown>
   error?: string
@@ -462,6 +467,7 @@ export class CodeEngine implements ConversationEngine {
     const blocks: ChatContentBlock[] = []
     const toolCalls: ToolCall[] = []
     const activeToolBlocks = new Map<number, ActiveToolBlock>()
+    const activeThinkingBlocks = new Map<number, ActiveThinkingBlock>()
     const activeBlockTypes = new Map<number, 'text' | 'thinking' | 'tool_use'>()
     let currentText = ''
     let failed = false
@@ -506,6 +512,7 @@ export class CodeEngine implements ConversationEngine {
       const out = translateCodeModelEvent(event, {
         usage: args.usage,
         activeToolBlocks,
+        activeThinkingBlocks,
         activeBlockTypes,
         appendText(text) {
           currentText += text
@@ -529,6 +536,9 @@ export class CodeEngine implements ConversationEngine {
             input: toolCall.input,
           })
           toolCalls.push(toolCall)
+        },
+        addThinkingBlock(block) {
+          blocks.push(block)
         },
       })
 
@@ -990,12 +1000,14 @@ function syntheticToolResultMessage(result: SyntheticToolCallResult): ChatModelM
 type TranslateContext = {
   usage: TokenUsage
   activeToolBlocks: Map<number, ActiveToolBlock>
+  activeThinkingBlocks: Map<number, ActiveThinkingBlock>
   activeBlockTypes: Map<number, 'text' | 'thinking' | 'tool_use'>
   appendText(text: string): void
   closeTextBlock(): void
   setStopReason(reason: string | null): void
   normalizeToolCall(toolCall: ToolCall): ToolCall
   addToolCall(toolCall: ToolCall): void
+  addThinkingBlock(block: ChatContentBlock): void
 }
 
 function translateCodeModelEvent(
@@ -1021,6 +1033,10 @@ function translateCodeModelEvent(
 
       if (block.type === 'thinking') {
         context.activeBlockTypes.set(index, 'thinking')
+        context.activeThinkingBlocks.set(index, {
+          thinking: typeof block.thinking === 'string' ? block.thinking : '',
+          signature: typeof block.signature === 'string' ? block.signature : undefined,
+        })
         return []
       }
 
@@ -1060,7 +1076,17 @@ function translateCodeModelEvent(
       }
 
       if (delta.type === 'thinking_delta' && typeof delta.thinking === 'string') {
+        const thinking = context.activeThinkingBlocks.get(index) ?? { thinking: '' }
+        thinking.thinking += delta.thinking
+        context.activeThinkingBlocks.set(index, thinking)
         return [{ type: 'thinking', text: delta.thinking }]
+      }
+
+      if (delta.type === 'signature_delta' && typeof delta.signature === 'string') {
+        const thinking = context.activeThinkingBlocks.get(index) ?? { thinking: '' }
+        thinking.signature = `${thinking.signature ?? ''}${delta.signature}`
+        context.activeThinkingBlocks.set(index, thinking)
+        return []
       }
 
       if (delta.type === 'input_json_delta' && typeof delta.partial_json === 'string') {
@@ -1100,6 +1126,19 @@ function translateCodeModelEvent(
           toolUseId: tool.id,
           input: normalized.input,
         }]
+      }
+
+      if (blockType === 'thinking') {
+        const thinking = context.activeThinkingBlocks.get(index)
+        context.activeThinkingBlocks.delete(index)
+        if (thinking?.thinking) {
+          context.addThinkingBlock({
+            type: 'thinking',
+            thinking: thinking.thinking,
+            ...(thinking.signature ? { signature: thinking.signature } : {}),
+          })
+        }
+        return []
       }
 
       return []
@@ -1224,6 +1263,15 @@ function normalizeHistoryContent(
   for (const block of content as Array<Record<string, unknown>>) {
     if (block.type === 'text' && typeof block.text === 'string') {
       blocks.push({ type: 'text', text: block.text })
+    } else if (
+      block.type === 'thinking' &&
+      typeof block.thinking === 'string'
+    ) {
+      blocks.push({
+        type: 'thinking',
+        thinking: block.thinking,
+        ...(typeof block.signature === 'string' ? { signature: block.signature } : {}),
+      })
     } else if (
       block.type === 'tool_use' &&
       typeof block.id === 'string' &&

@@ -6,7 +6,7 @@ import { X, Download, FileText, Edit3, Eye, FileDown, Loader2 } from "lucide-rea
 import { apiUrl } from "../../lib/api";
 import useChatStore from "../../stores/chatStore";
 
-export default function DocumentPanel() {
+export default function DocumentPanel({ isMobile = false }) {
   const {
     activeDocument, documentPanelOpen, documentEditing, documentStreaming,
     closeDocumentPanel, toggleDocumentEditing, updateDocumentContent,
@@ -70,7 +70,12 @@ export default function DocumentPanel() {
 
   return (
     <div style={{
-      width: 520, flexShrink: 0, height: "100%",
+      width: isMobile ? "100%" : 520,
+      flexShrink: 0,
+      height: isMobile ? "var(--app-height, 100dvh)" : "100%",
+      position: isMobile ? "fixed" : "relative",
+      inset: isMobile ? 0 : "auto",
+      zIndex: isMobile ? 80 : "auto",
       display: "flex", flexDirection: "column",
       background: "var(--bg-2)",
       borderLeft: "1px solid var(--border)",
@@ -80,7 +85,7 @@ export default function DocumentPanel() {
       {/* 顶栏 */}
       <div style={{
         display: "flex", alignItems: "center", gap: "10px",
-        padding: "12px 16px",
+        padding: isMobile ? "max(12px, env(safe-area-inset-top)) 12px 12px" : "12px 16px",
         borderBottom: "1px solid var(--border)",
         background: "var(--bg-float)",
         backdropFilter: "blur(16px)",
@@ -144,7 +149,7 @@ export default function DocumentPanel() {
         )}
 
         {/* 导出按钮 — 流式完成后才可用 */}
-        <div style={{ display: "flex", gap: "4px" }}>
+        <div style={{ display: "flex", gap: "4px", flexShrink: 0 }}>
           <button
             onClick={() => handleExport("docx")}
             disabled={!!exporting || documentStreaming}
@@ -209,7 +214,10 @@ export default function DocumentPanel() {
 
       {/* 文档内容 */}
       <div ref={scrollRef} style={{
-        flex: 1, overflow: "auto", padding: "28px 32px",
+        flex: 1,
+        minHeight: 0,
+        overflow: "auto",
+        padding: isMobile ? "18px 16px" : "28px 32px",
       }}>
         <div style={{
           maxWidth: 600, margin: "0 auto",
@@ -292,7 +300,7 @@ export default function DocumentPanel() {
       {/* 底部下载栏（流式完成后，且有附件 URL 时显示） */}
       {!documentStreaming && activeDocument.content_url && (
         <div style={{
-          padding: "10px 16px",
+          padding: isMobile ? "10px 16px max(12px, env(safe-area-inset-bottom))" : "10px 16px",
           borderTop: "1px solid var(--border)",
           background: "var(--bg-3)",
           display: "flex", alignItems: "center", justifyContent: "center", gap: "8px",

@@ -54,6 +54,10 @@ html, body, #root {
   min-height: 100%;
 }
 
+:root {
+  --app-height: 100dvh;
+}
+
 body {
   color: var(--text);
   font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -62,6 +66,8 @@ body {
   background: var(--bg);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  overflow: hidden;
+  overscroll-behavior: none;
 }
 
 button, input, select, textarea { font: inherit; }
@@ -473,16 +479,60 @@ button:focus-visible, textarea:focus-visible, input:focus-visible {
   background: var(--accent-2);
 }
 
-@media (max-width: 700px) {
+@media (max-width: 760px) {
+  body {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+  }
+
+  .app-shell {
+    width: 100vw;
+    max-width: 100vw;
+  }
+
+  .sidebar-mobile-shell {
+    position: fixed;
+    inset: 0 auto 0 0;
+    z-index: 70;
+    height: var(--app-height, 100dvh);
+    max-width: min(300px, 86vw);
+    box-shadow: 24px 0 60px rgba(15, 23, 42, 0.18);
+  }
+
+  .mobile-sidebar-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+    border: none;
+    background: rgba(15, 23, 42, 0.24);
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+    padding: 0;
+    margin: 0;
+  }
+
+  .chat-scroll {
+    padding-top: calc(env(safe-area-inset-top) + 48px);
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+
   .chat-stage {
-    padding: 12px 16px 20px;
+    padding: 0 14px 16px;
   }
   .message-row {
-    gap: 10px;
+    gap: 8px;
+  }
+  .message-row-user {
+    padding: 14px 0 8px;
+  }
+  .message-row-assistant {
+    padding: 8px 0 18px;
   }
   .message-avatar {
-    width: 28px;
-    height: 28px;
+    width: 30px;
+    height: 30px;
     border-radius: 9px;
   }
   .message-body-user {
@@ -495,7 +545,34 @@ button:focus-visible, textarea:focus-visible, input:focus-visible {
   }
   .user-message-text {
     font-size: 14px;
-    padding: 10px 14px;
+    padding: 10px 13px;
+    border-radius: 16px 16px 4px 16px;
+  }
+  .msg-md {
+    font-size: 14px;
+    line-height: 1.75;
+  }
+  .msg-md pre {
+    max-width: calc(100vw - 52px);
+    overflow-x: auto;
+  }
+  .code-shell {
+    max-width: calc(100vw - 52px);
+  }
+  .code-head {
+    padding: 7px 10px;
+  }
+  .code-copy-btn {
+    min-width: 72px;
+    justify-content: center;
+  }
+  .token-stats {
+    max-width: calc(100vw - 76px);
+    gap: 10px;
+    padding: 7px 11px;
+    border-radius: 12px;
+    font-size: 11px;
+    flex-wrap: wrap;
   }
   .user-attachment-chip {
     max-width: 100%;
@@ -512,6 +589,57 @@ button:focus-visible, textarea:focus-visible, input:focus-visible {
     grid-column: 1 / -1;
     grid-row: auto;
     min-height: 140px;
+  }
+
+  .chat-input-dock {
+    background: linear-gradient(to bottom, rgba(248,250,252,0) 0%, rgba(248,250,252,0.92) 26%, var(--bg) 100%) !important;
+  }
+
+  .chat-input-wrap {
+    padding: 0 10px max(10px, env(safe-area-inset-bottom)) !important;
+  }
+
+  .chat-input-box {
+    gap: 8px !important;
+    padding: 10px 10px !important;
+    border-radius: 20px !important;
+    box-shadow: 0 10px 28px rgba(15, 23, 42, 0.12), 0 1px 3px rgba(15, 23, 42, 0.04) !important;
+  }
+
+  .chat-input-box button {
+    width: 34px !important;
+    height: 34px !important;
+    border-radius: 12px !important;
+  }
+
+  .chat-input-box textarea {
+    font-size: 16px !important;
+    max-height: min(34vh, 150px) !important;
+    padding: 4px 0 !important;
+  }
+
+  .welcome-screen {
+    padding: 8px 8px 0 !important;
+    margin-top: 0 !important;
+  }
+
+  .welcome-screen h1 {
+    font-size: 24px !important;
+    line-height: 1.32 !important;
+  }
+
+  .welcome-suggestions {
+    width: 100%;
+    gap: 8px !important;
+    margin-top: 8px !important;
+  }
+
+  .welcome-suggestion {
+    width: 100%;
+    justify-content: flex-start;
+    padding: 10px 13px !important;
+    border-radius: 14px !important;
+    font-size: 13px !important;
   }
 }
 

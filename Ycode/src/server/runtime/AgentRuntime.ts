@@ -73,6 +73,11 @@ type ActiveToolBlock = {
   initialInput: Record<string, unknown>
 }
 
+type ActiveThinkingBlock = {
+  thinking: string
+  signature?: string
+}
+
 type AgentPromptContext = {
   projectInstructions: string
   skillSections: string[]
@@ -508,6 +513,7 @@ export class AgentRuntime {
     const blocks: ChatContentBlock[] = []
     const toolCalls: ToolCall[] = []
     const activeToolBlocks = new Map<number, ActiveToolBlock>()
+    const activeThinkingBlocks = new Map<number, ActiveThinkingBlock>()
     const activeBlockTypes = new Map<number, 'text' | 'thinking' | 'tool_use'>()
     let currentText = ''
 
@@ -534,6 +540,7 @@ export class AgentRuntime {
     for await (const event of this.providerAdapter.stream(compactedRequest, args.snapshot, args.signal)) {
       translateAgentEvent(event, {
         activeToolBlocks,
+        activeThinkingBlocks,
         activeBlockTypes,
         appendText(text) {
           currentText += text
@@ -551,6 +558,9 @@ export class AgentRuntime {
             input: toolCall.input,
           })
           toolCalls.push(toolCall)
+        },
+        addThinkingBlock(block) {
+          blocks.push(block)
         },
       })
     }
@@ -618,10 +628,12 @@ export class AgentRuntime {
 
 type TranslateContext = {
   activeToolBlocks: Map<number, ActiveToolBlock>
+  activeThinkingBlocks: Map<number, ActiveThinkingBlock>
   activeBlockTypes: Map<number, 'text' | 'thinking' | 'tool_use'>
   appendText(text: string): void
   closeTextBlock(): void
   addToolCall(toolCall: ToolCall): void
+  addThinkingBlock(block: ChatContentBlock): void
 }
 
 function translateAgentEvent(
@@ -641,6 +653,10 @@ function translateAgentEvent(
 
       if (block.type === 'thinking') {
         context.activeBlockTypes.set(index, 'thinking')
+        context.activeThinkingBlocks.set(index, {
+          thinking: typeof block.thinking === 'string' ? block.thinking : '',
+          signature: typeof block.signature === 'string' ? block.signature : undefined,
+        })
         return
       }
 
@@ -669,6 +685,20 @@ function translateAgentEvent(
         return
       }
 
+      if (delta.type === 'thinking_delta' && typeof delta.thinking === 'string') {
+        const thinking = context.activeThinkingBlocks.get(index) ?? { thinking: '' }
+        thinking.thinking += delta.thinking
+        context.activeThinkingBlocks.set(index, thinking)
+        return
+      }
+
+      if (delta.type === 'signature_delta' && typeof delta.signature === 'string') {
+        const thinking = context.activeThinkingBlocks.get(index) ?? { thinking: '' }
+        thinking.signature = `${thinking.signature ?? ''}${delta.signature}`
+        context.activeThinkingBlocks.set(index, thinking)
+        return
+      }
+
       if (delta.type === 'input_json_delta' && typeof delta.partial_json === 'string') {
         const tool = context.activeToolBlocks.get(index)
         if (tool) tool.inputJson += delta.partial_json
@@ -682,6 +712,18 @@ function translateAgentEvent(
       context.activeBlockTypes.delete(index)
       if (blockType === 'text') {
         context.closeTextBlock()
+        return
+      }
+      if (blockType === 'thinking') {
+        const thinking = context.activeThinkingBlocks.get(index)
+        context.activeThinkingBlocks.delete(index)
+        if (thinking?.thinking) {
+          context.addThinkingBlock({
+            type: 'thinking',
+            thinking: thinking.thinking,
+            ...(thinking.signature ? { signature: thinking.signature } : {}),
+          })
+        }
         return
       }
       if (blockType === 'tool_use') {

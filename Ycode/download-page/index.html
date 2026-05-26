@@ -6,14 +6,15 @@
     <title>Ycode - 新一代智能编程助手 (Web & 桌面版)</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://unpkg.com/lucide@latest"></script>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Noto+Sans+SC:wght@400;500;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
     <script>
         tailwind.config = {
             darkMode: 'class',
             theme: {
                 extend: {
                     fontFamily: {
-                        sans: ['Inter', 'sans-serif'],
+                        sans: ['Manrope', 'Noto Sans SC', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
                     },
                     colors: {
                         primary: {
@@ -31,16 +32,9 @@
                         }
                     },
                     animation: {
-                        'blob': 'blob 7s infinite',
                         'fade-in-up': 'fadeInUp 0.8s ease-out forwards',
                     },
                     keyframes: {
-                        blob: {
-                            '0%': { transform: 'translate(0px, 0px) scale(1)' },
-                            '33%': { transform: 'translate(30px, -50px) scale(1.1)' },
-                            '66%': { transform: 'translate(-20px, 20px) scale(0.9)' },
-                            '100%': { transform: 'translate(0px, 0px) scale(1)' },
-                        },
                         fadeInUp: {
                             '0%': { opacity: '0', transform: 'translateY(20px)' },
                             '100%': { opacity: '1', transform: 'translateY(0)' },
@@ -52,39 +46,94 @@
     </script>
     <style>
         body {
-            background-color: #030712;
+            background:
+                linear-gradient(180deg, rgba(3, 7, 18, 0.2), #030712 42%),
+                linear-gradient(135deg, #06131f 0%, #030712 48%, #090b10 100%);
             color: #f9fafb;
             overflow-x: hidden;
         }
+        body::before {
+            content: "";
+            position: fixed;
+            inset: 0;
+            z-index: -2;
+            pointer-events: none;
+            background-image:
+                linear-gradient(rgba(255,255,255,0.055) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(255,255,255,0.045) 1px, transparent 1px);
+            background-size: 44px 44px;
+            mask-image: linear-gradient(to bottom, black 0%, transparent 72%);
+            -webkit-mask-image: linear-gradient(to bottom, black 0%, transparent 72%);
+        }
+        body::after {
+            content: "";
+            position: fixed;
+            inset: 0;
+            z-index: -1;
+            pointer-events: none;
+            background:
+                linear-gradient(115deg, transparent 0 24%, rgba(20,184,166,0.16) 24.5%, transparent 38%),
+                linear-gradient(126deg, transparent 0 55%, rgba(59,130,246,0.12) 56%, transparent 69%);
+        }
         .glass {
-            background: rgba(17, 24, 39, 0.7);
-            backdrop-filter: blur(12px);
-            -webkit-backdrop-filter: blur(12px);
-            border: 1px solid rgba(255, 255, 255, 0.08);
+            background: linear-gradient(180deg, rgba(15, 23, 42, 0.74), rgba(3, 7, 18, 0.7));
+            backdrop-filter: blur(18px);
+            -webkit-backdrop-filter: blur(18px);
+            border: 1px solid rgba(148, 163, 184, 0.16);
+            box-shadow: inset 0 1px 0 rgba(255,255,255,0.04);
         }
         .gradient-text {
-            background: linear-gradient(to right, #2dd4bf, #3b82f6);
+            background: linear-gradient(90deg, #e5fdf8 0%, #2dd4bf 40%, #93c5fd 78%, #fbbf24 100%);
             -webkit-background-clip: text;
             -webkit-text-fill-color: transparent;
         }
         .hero-glow {
             position: absolute;
-            width: 600px;
-            height: 600px;
-            background: radial-gradient(circle, rgba(45,212,191,0.15) 0%, rgba(0,0,0,0) 70%);
-            top: 50%;
+            width: min(960px, 90vw);
+            height: 340px;
+            background: linear-gradient(90deg, transparent, rgba(45,212,191,0.16), rgba(59,130,246,0.14), transparent);
+            top: 30%;
             left: 50%;
-            transform: translate(-50%, -50%);
+            transform: translate(-50%, -50%) skewY(-8deg);
             z-index: -1;
             pointer-events: none;
+            filter: blur(16px);
+            opacity: 0.9;
         }
         .app-mockup {
-            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.1);
-            transform: perspective(1000px) rotateX(2deg);
+            box-shadow: 0 32px 80px -30px rgba(0, 0, 0, 0.9), 0 0 0 1px rgba(148, 163, 184, 0.18);
+            transform: perspective(1200px) rotateX(2deg);
             transition: transform 0.5s ease;
         }
         .app-mockup:hover {
             transform: perspective(1000px) rotateX(0deg) translateY(-5px);
+        }
+        .surface-card {
+            position: relative;
+            overflow: hidden;
+        }
+        .surface-card::before {
+            content: "";
+            position: absolute;
+            inset: 0;
+            background: linear-gradient(120deg, transparent 0 36%, rgba(255,255,255,0.07) 44%, transparent 52%);
+            transform: translateX(-80%);
+            transition: transform 0.7s ease;
+            pointer-events: none;
+        }
+        .surface-card:hover::before {
+            transform: translateX(90%);
+        }
+        .download-primary {
+            background: linear-gradient(135deg, #14b8a6, #2563eb 62%, #f59e0b);
+            box-shadow: 0 18px 45px -20px rgba(20,184,166,0.95);
+        }
+        .download-primary:hover {
+            filter: saturate(1.12) brightness(1.08);
+        }
+        .status-line {
+            background: rgba(3, 7, 18, 0.72);
+            border: 1px solid rgba(148, 163, 184, 0.14);
         }
         
         .delay-100 { animation-delay: 100ms; }
@@ -94,34 +143,26 @@
 </head>
 <body class="antialiased selection:bg-primary-500 selection:text-white">
 
-    <!-- Background Elements -->
-    <div class="fixed inset-0 z-[-1] overflow-hidden pointer-events-none">
-        <div class="absolute top-0 left-1/4 w-96 h-96 bg-primary-600/20 rounded-full mix-blend-screen filter blur-3xl opacity-30 animate-blob"></div>
-        <div class="absolute top-0 right-1/4 w-96 h-96 bg-blue-600/20 rounded-full mix-blend-screen filter blur-3xl opacity-30 animate-blob animation-delay-2000"></div>
-        <div class="absolute -bottom-32 left-1/2 w-96 h-96 bg-purple-600/20 rounded-full mix-blend-screen filter blur-3xl opacity-30 animate-blob animation-delay-4000"></div>
-    </div>
-
     <!-- Navigation -->
-    <nav class="fixed w-full z-50 glass border-b-0 border-white/5 transition-all duration-300" id="navbar">
+    <nav class="fixed w-full z-50 glass border-b border-white/5 transition-all duration-300" id="navbar">
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
             <div class="flex justify-between items-center h-16">
-                <div class="flex items-center gap-2 cursor-pointer">
-                    <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-primary-400 to-blue-500 flex items-center justify-center shadow-lg shadow-primary-500/20">
+                <div class="flex items-center gap-3 cursor-pointer">
+                    <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-primary-300 via-blue-500 to-amber-400 flex items-center justify-center shadow-lg shadow-primary-500/20">
                         <i data-lucide="code-2" class="w-5 h-5 text-white"></i>
                     </div>
-                    <span class="font-bold text-xl tracking-tight">Ycode</span>
+                    <span class="font-extrabold text-xl tracking-normal">Ycode</span>
                 </div>
                 <div class="hidden md:flex space-x-8">
                     <a href="#web" class="text-sm text-gray-300 hover:text-white transition-colors">网页版</a>
                     <a href="#desktop" class="text-sm text-gray-300 hover:text-white transition-colors">桌面端下载</a>
                     <a href="#features" class="text-sm text-gray-300 hover:text-white transition-colors">功能特性</a>
-                    <a href="#faq" class="text-sm text-gray-300 hover:text-white transition-colors">常见问题</a>
                 </div>
                 <div class="flex items-center gap-4">
                     <a href="http://8.136.153.82:3000/" target="_blank" rel="noopener" class="hidden sm:flex text-sm text-gray-300 hover:text-white transition-colors items-center gap-1">
                         <i data-lucide="globe" class="w-4 h-4"></i> 打开网页版
                     </a>
-                    <a href="#desktop" class="px-5 py-2 text-sm font-medium rounded-full bg-white text-gray-900 hover:bg-gray-100 transition-all shadow-[0_0_15px_rgba(255,255,255,0.3)] hover:shadow-[0_0_25px_rgba(255,255,255,0.5)]">
+                    <a href="#desktop" class="px-5 py-2 text-sm font-bold rounded-xl bg-white text-gray-950 hover:bg-primary-50 transition-all shadow-[0_14px_35px_-22px_rgba(255,255,255,0.8)]">
                         下载桌面端
                     </a>
                 </div>
@@ -130,49 +171,49 @@
     </nav>
 
     <!-- Hero Section -->
-    <main class="relative pt-32 pb-20 lg:pt-48 lg:pb-32 overflow-hidden">
+    <main class="relative pt-28 pb-20 lg:pt-40 lg:pb-28 overflow-hidden">
         <div class="hero-glow"></div>
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative text-center">
             
-            <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full glass mb-8 border border-white/10 opacity-0 animate-fade-in-up">
+            <div class="inline-flex items-center gap-2 px-4 py-2 rounded-full glass mb-8 opacity-0 animate-fade-in-up">
                 <span class="flex h-2 w-2 relative">
                     <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-primary-400 opacity-75"></span>
                     <span class="relative inline-flex rounded-full h-2 w-2 bg-primary-500"></span>
                 </span>
-                <span class="text-xs font-medium text-gray-300">v1.0.0 Web / 桌面双端发布</span>
+                <span class="text-xs font-bold text-gray-300">v1.0.0 Web / Windows 桌面端已开放</span>
             </div>
 
-            <h1 class="text-5xl md:text-7xl font-extrabold tracking-tight mb-6 opacity-0 animate-fade-in-up delay-100">
-                新一代的 <br class="md:hidden" />
+            <h1 class="text-5xl md:text-7xl lg:text-8xl font-extrabold tracking-normal mb-6 opacity-0 animate-fade-in-up delay-100 leading-[1.02]">
+                Ycode <br class="md:hidden" />
                 <span class="gradient-text">智能编程工作流</span>
             </h1>
             
             <p class="mt-4 max-w-2xl text-lg md:text-xl text-gray-400 mx-auto mb-10 opacity-0 animate-fade-in-up delay-200 leading-relaxed">
-                无论是随时随地打开即用的网页版，还是极致性能的桌面端，Ycode 都能将 AI 的力量无缝融入您的开发，提升 10 倍编码效率。
+                Web 端直接打开，Windows 桌面端一键安装。把 AI 对话、代码理解和本地工作流放在同一个稳定入口里。
             </p>
             
             <div class="flex flex-col sm:flex-row justify-center items-center gap-4 opacity-0 animate-fade-in-up delay-300">
                 <!-- Web Version Button -->
-                <a href="http://8.136.153.82:3000/" target="_blank" rel="noopener" class="group relative flex items-center justify-center gap-2 px-8 py-4 glass border border-blue-500/30 text-white rounded-2xl font-medium text-lg hover:bg-white/5 transition-all shadow-[0_0_15px_rgba(59,130,246,0.1)] hover:shadow-[0_0_25px_rgba(59,130,246,0.2)] w-full sm:w-auto">
+                <a href="http://8.136.153.82:3000/" target="_blank" rel="noopener" class="group relative flex items-center justify-center gap-2 px-8 py-4 glass text-white rounded-xl font-bold text-lg hover:bg-white/5 transition-all w-full sm:w-auto">
                     <i data-lucide="globe" class="w-5 h-5 text-blue-400"></i>
                     <span>立即访问网页版</span>
                 </a>
                 
                 <!-- Desktop Download Button -->
-                <button id="primary-download-btn" class="group relative flex items-center justify-center gap-2 px-8 py-4 bg-gradient-to-r from-primary-500 to-blue-600 text-white rounded-2xl font-medium text-lg hover:from-primary-400 hover:to-blue-500 transition-all shadow-lg shadow-primary-500/25 hover:shadow-primary-500/40 w-full sm:w-auto overflow-hidden">
+                <button id="primary-download-btn" class="download-primary group relative flex items-center justify-center gap-2 px-8 py-4 text-white rounded-xl font-bold text-lg transition-all w-full sm:w-auto overflow-hidden">
                     <div class="absolute inset-0 bg-white/20 translate-y-full group-hover:translate-y-0 transition-transform duration-300 ease-out"></div>
                     <i data-lucide="monitor" class="w-5 h-5 relative z-10" id="primary-os-icon"></i>
                     <span class="relative z-10" id="primary-download-text">下载 Windows 版</span>
                 </button>
             </div>
-            <p class="mt-4 text-sm text-gray-500 opacity-0 animate-fade-in-up delay-300" id="os-detect-msg">正在检测您的操作系统...</p>
+            <p class="status-line inline-flex mt-5 px-4 py-2 rounded-full text-sm text-gray-400 opacity-0 animate-fade-in-up delay-300" id="os-detect-msg">正在检测您的操作系统...</p>
 
             <!-- App Mockup -->
-            <div class="mt-20 relative mx-auto max-w-5xl opacity-0 animate-fade-in-up delay-300">
-                <div class="absolute -inset-1 bg-gradient-to-r from-primary-500 to-blue-600 rounded-2xl blur opacity-20"></div>
-                <div class="relative rounded-2xl bg-gray-900 border border-gray-800 app-mockup overflow-hidden">
+            <div class="mt-16 relative mx-auto max-w-5xl opacity-0 animate-fade-in-up delay-300">
+                <div class="absolute -inset-px bg-gradient-to-r from-primary-400 via-blue-500 to-amber-400 rounded-2xl opacity-40"></div>
+                <div class="relative rounded-2xl bg-gray-950 border border-gray-800 app-mockup overflow-hidden">
                     <!-- Window Controls (Dual Purpose: Browser / App) -->
-                    <div class="h-10 border-b border-gray-800 flex items-center justify-between px-4 bg-gray-950">
+                    <div class="h-11 border-b border-gray-800 flex items-center justify-between px-4 bg-black/70">
                         <div class="flex space-x-2">
                             <div class="w-3 h-3 rounded-full bg-red-500/80"></div>
                             <div class="w-3 h-3 rounded-full bg-yellow-500/80"></div>
@@ -180,15 +221,15 @@
                         </div>
                         <div class="flex-1 max-w-sm mx-4 bg-gray-900 rounded-md h-6 flex items-center px-3 border border-gray-800 justify-center">
                             <i data-lucide="lock" class="w-3 h-3 text-gray-500 mr-2"></i>
-                            <span class="text-xs text-gray-400 font-mono">8.136.153.82:3000 / 本地工作区</span>
+                            <span class="text-xs text-gray-400 font-mono">本地工作区</span>
                         </div>
                         <div class="w-12"></div> <!-- Spacer for symmetry -->
                     </div>
                     <!-- App Content Placeholder -->
-                    <div class="aspect-[16/10] bg-[#0d1117] relative flex">
+                    <div class="aspect-[16/10] bg-[#080c12] relative flex">
                         <!-- Sidebar -->
                         <div class="w-64 border-r border-gray-800 p-4 hidden md:block">
-                            <div class="h-4 w-24 bg-gray-800 rounded mb-6"></div>
+                            <div class="h-4 w-24 bg-primary-400/20 rounded mb-6"></div>
                             <div class="space-y-3">
                                 <div class="h-3 w-full bg-gray-800/50 rounded"></div>
                                 <div class="h-3 w-5/6 bg-gray-800/50 rounded"></div>
@@ -209,7 +250,7 @@
                             </div>
                             
                             <!-- AI Chat Overlay -->
-                            <div class="absolute bottom-6 right-6 w-80 glass rounded-xl border border-gray-700 p-4 shadow-2xl">
+                            <div class="absolute bottom-6 right-6 w-80 glass rounded-xl p-4 shadow-2xl hidden sm:block">
                                 <div class="flex items-center gap-3 mb-3">
                                     <div class="w-8 h-8 rounded-full bg-gradient-to-br from-primary-400 to-blue-500 flex items-center justify-center">
                                         <i data-lucide="sparkles" class="w-4 h-4 text-white"></i>
@@ -229,12 +270,12 @@
 
     <!-- Web Version Intro Section -->
     <section id="web" class="py-24 relative overflow-hidden border-t border-white/5">
-        <div class="absolute top-1/2 right-0 -translate-y-1/2 w-96 h-96 bg-blue-600/10 blur-[100px] rounded-full pointer-events-none"></div>
+        <div class="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-primary-400/50 to-transparent"></div>
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative">
             <div class="flex flex-col md:flex-row items-center gap-12 lg:gap-20">
                 <div class="flex-1 order-2 md:order-1">
-                    <div class="relative rounded-2xl bg-gray-900 border border-gray-800 overflow-hidden shadow-2xl transform -rotate-2 hover:rotate-0 transition-transform duration-500">
-                        <div class="h-10 border-b border-gray-800 flex items-center px-4 bg-gray-950">
+                    <div class="surface-card relative rounded-2xl bg-gray-950 border border-gray-800 overflow-hidden shadow-2xl transform -rotate-1 hover:rotate-0 transition-transform duration-500">
+                        <div class="h-10 border-b border-gray-800 flex items-center px-4 bg-black/70">
                             <div class="flex space-x-2">
                                 <div class="w-3 h-3 rounded-full bg-red-500/80"></div>
                                 <div class="w-3 h-3 rounded-full bg-yellow-500/80"></div>
@@ -244,8 +285,8 @@
                                 <span class="text-xs text-gray-400">8.136.153.82:3000</span>
                             </div>
                         </div>
-                        <div class="aspect-video bg-[#0a0a0a] relative flex items-center justify-center p-8">
-                            <div class="w-full h-full border border-gray-800 rounded-lg flex flex-col">
+                        <div class="aspect-video bg-[#070b10] relative flex items-center justify-center p-8">
+                            <div class="w-full h-full border border-gray-800 rounded-xl flex flex-col bg-gray-950/70">
                                 <div class="h-8 border-b border-gray-800 flex items-center px-3 gap-2">
                                     <i data-lucide="file-code" class="w-4 h-4 text-primary-500"></i>
                                     <span class="text-xs text-gray-400">index.ts</span>
@@ -266,7 +307,7 @@
                         <i data-lucide="globe" class="w-4 h-4 text-blue-400"></i>
                         <span class="text-xs font-medium text-blue-300">Ycode Web 网页版</span>
                     </div>
-                    <h2 class="text-3xl md:text-4xl font-bold mb-6">随时随地，打开即用</h2>
+                    <h2 class="text-3xl md:text-4xl font-extrabold mb-6 tracking-normal">随时随地，打开即用</h2>
                     <p class="text-gray-400 text-lg mb-8 leading-relaxed">
                         无需下载安装任何文件，在任意设备的现代浏览器中访问 Ycode Web 版。通过云端容器技术与账号同步，提供与桌面端完全一致的丝滑编码与 AI 对话体验。
                     </p>
@@ -284,7 +325,7 @@
                             <span>支持所有主流现代浏览器，不受系统限制</span>
                         </li>
                     </ul>
-                    <a href="http://8.136.153.82:3000/" target="_blank" rel="noopener" class="inline-flex items-center gap-2 px-6 py-3 bg-white/10 hover:bg-white/20 text-white rounded-xl font-medium transition-colors border border-white/10 group">
+                    <a href="http://8.136.153.82:3000/" target="_blank" rel="noopener" class="inline-flex items-center gap-2 px-6 py-3 bg-white text-gray-950 hover:bg-primary-50 rounded-xl font-bold transition-colors border border-white/10 group">
                         <span>立即访问网页版</span>
                         <i data-lucide="arrow-right" class="w-4 h-4 group-hover:translate-x-1 transition-transform"></i>
                     </a>
@@ -294,17 +335,17 @@
     </section>
 
     <!-- Features Section -->
-    <section id="features" class="py-24 bg-gray-900/50 border-y border-white/5 relative">
+    <section id="features" class="py-24 bg-black/30 border-y border-white/5 relative">
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
             <div class="text-center mb-16">
-                <h2 class="text-3xl md:text-4xl font-bold mb-4">为什么选择 Ycode？</h2>
+                <h2 class="text-3xl md:text-4xl font-extrabold mb-4 tracking-normal">为什么选择 Ycode？</h2>
                 <p class="text-gray-400 max-w-2xl mx-auto text-lg">桌面端原生体验与 Web 端云端敏捷的完美结合。</p>
             </div>
             
             <div class="grid md:grid-cols-3 gap-8">
                 <!-- Feature 1 -->
-                <div class="glass p-8 rounded-2xl hover:bg-white/[0.02] transition-colors border border-white/5 hover:border-primary-500/30 group">
-                    <div class="w-12 h-12 bg-primary-500/10 rounded-xl flex items-center justify-center mb-6 group-hover:scale-110 transition-transform">
+                <div class="surface-card glass p-8 rounded-2xl hover:bg-white/[0.03] transition-colors group">
+                    <div class="w-12 h-12 bg-primary-500/10 rounded-xl flex items-center justify-center mb-6 group-hover:scale-105 transition-transform">
                         <i data-lucide="zap" class="w-6 h-6 text-primary-400"></i>
                     </div>
                     <h3 class="text-xl font-semibold mb-3">极致性能体验</h3>
@@ -312,8 +353,8 @@
                 </div>
                 
                 <!-- Feature 2 -->
-                <div class="glass p-8 rounded-2xl hover:bg-white/[0.02] transition-colors border border-white/5 hover:border-blue-500/30 group">
-                    <div class="w-12 h-12 bg-blue-500/10 rounded-xl flex items-center justify-center mb-6 group-hover:scale-110 transition-transform">
+                <div class="surface-card glass p-8 rounded-2xl hover:bg-white/[0.03] transition-colors group">
+                    <div class="w-12 h-12 bg-blue-500/10 rounded-xl flex items-center justify-center mb-6 group-hover:scale-105 transition-transform">
                         <i data-lucide="brain-circuit" class="w-6 h-6 text-blue-400"></i>
                     </div>
                     <h3 class="text-xl font-semibold mb-3">深度 AI 融合</h3>
@@ -321,9 +362,9 @@
                 </div>
                 
                 <!-- Feature 3 -->
-                <div class="glass p-8 rounded-2xl hover:bg-white/[0.02] transition-colors border border-white/5 hover:border-purple-500/30 group">
-                    <div class="w-12 h-12 bg-purple-500/10 rounded-xl flex items-center justify-center mb-6 group-hover:scale-110 transition-transform">
-                        <i data-lucide="cloud-sync" class="w-6 h-6 text-purple-400"></i>
+                <div class="surface-card glass p-8 rounded-2xl hover:bg-white/[0.03] transition-colors group">
+                    <div class="w-12 h-12 bg-amber-500/10 rounded-xl flex items-center justify-center mb-6 group-hover:scale-105 transition-transform">
+                        <i data-lucide="cloud-sync" class="w-6 h-6 text-amber-300"></i>
                     </div>
                     <h3 class="text-xl font-semibold mb-3">多端配置同步</h3>
                     <p class="text-gray-400 leading-relaxed">一次配置，双端漫游。快捷键、主题、插件扩展等数据云端同步，让您在 Web 和桌面间无缝切换。</p>
@@ -334,39 +375,39 @@
 
     <!-- Download Desktop Section -->
     <section id="desktop" class="py-24 relative overflow-hidden">
-        <div class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[800px] h-[400px] bg-primary-600/10 blur-[100px] rounded-full pointer-events-none"></div>
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative">
             <div class="text-center mb-16">
-                <h2 class="text-3xl md:text-4xl font-bold mb-4">下载桌面端应用</h2>
+                <h2 class="text-3xl md:text-4xl font-extrabold mb-4 tracking-normal">下载桌面端应用</h2>
                 <p class="text-gray-400 text-lg">支持主流操作系统，获得更强大的本地系统权限与性能。</p>
             </div>
 
             <div class="grid md:grid-cols-2 gap-8 max-w-4xl mx-auto">
                 <!-- Windows Download -->
-                <div class="glass p-8 rounded-3xl border border-white/10 relative overflow-hidden flex flex-col items-center text-center">
+                <div class="surface-card glass p-8 rounded-2xl relative overflow-hidden flex flex-col items-center text-center">
                     <div class="absolute top-0 right-0 p-4 opacity-10">
                         <i data-lucide="monitor" class="w-32 h-32"></i>
                     </div>
-                    <div class="w-16 h-16 bg-blue-500/10 rounded-2xl flex items-center justify-center mb-6 relative z-10">
+                    <div class="w-16 h-16 bg-blue-500/10 rounded-2xl flex items-center justify-center mb-6 relative z-10 ring-1 ring-blue-400/20">
                         <i data-lucide="monitor" class="w-8 h-8 text-blue-400"></i>
                     </div>
-                    <h3 class="text-2xl font-bold mb-2 relative z-10">Windows</h3>
+                    <h3 class="text-2xl font-extrabold mb-2 relative z-10">Windows</h3>
                     <p class="text-gray-400 mb-8 relative z-10">Windows 10 及以上版本 (64-bit)</p>
-                    <a href="http://8.136.153.82/download/Ycode.exe" class="w-full py-4 bg-white/5 hover:bg-white/10 border border-white/10 rounded-xl font-medium transition-colors flex items-center justify-center gap-2 relative z-10 group">
-                        <i data-lucide="download" class="w-5 h-5 text-gray-400 group-hover:text-white transition-colors"></i>
+                    <a href="http://8.136.153.82/download/Ycode.exe" class="download-primary w-full py-4 rounded-xl font-bold transition-all flex items-center justify-center gap-2 relative z-10 group">
+                        <i data-lucide="download" class="w-5 h-5 text-white"></i>
                         <span>下载 .exe 安装包</span>
                     </a>
+                    <p class="mt-4 text-xs text-gray-500 relative z-10">真实下载地址：8.136.153.82/download/Ycode.exe</p>
                 </div>
 
                 <!-- macOS Download -->
-                <div class="glass p-8 rounded-3xl border border-white/10 relative overflow-hidden flex flex-col items-center text-center">
+                <div class="surface-card glass p-8 rounded-2xl relative overflow-hidden flex flex-col items-center text-center opacity-80">
                     <div class="absolute top-0 right-0 p-4 opacity-10">
                         <i data-lucide="apple" class="w-32 h-32"></i>
                     </div>
                     <div class="w-16 h-16 bg-gray-500/10 rounded-2xl flex items-center justify-center mb-6 relative z-10">
                         <i data-lucide="apple" class="w-8 h-8 text-gray-300"></i>
                     </div>
-                    <h3 class="text-2xl font-bold mb-2 relative z-10">macOS</h3>
+                    <h3 class="text-2xl font-extrabold mb-2 relative z-10">macOS</h3>
                     <p class="text-gray-400 mb-8 relative z-10">macOS 11.0 及以上版本</p>
                     
                     <div class="w-full flex flex-col gap-3 relative z-10">
@@ -384,7 +425,7 @@
     </section>
 
     <!-- Footer -->
-    <footer class="border-t border-white/5 py-12 bg-black">
+    <footer class="border-t border-white/5 py-12 bg-black/80">
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col md:flex-row justify-between items-center gap-6">
             <div class="flex items-center gap-2">
                 <i data-lucide="code-2" class="w-6 h-6 text-primary-500"></i>
@@ -405,7 +446,6 @@
 
     <!-- Scripts -->
     <script>
-        const WEB_APP_URL = 'http://8.136.153.82:3000/';
         const WINDOWS_DOWNLOAD_URL = 'http://8.136.153.82/download/Ycode.exe';
 
         // Initialize Icons
@@ -423,8 +463,9 @@
 
         // OS Detection logic
         document.addEventListener('DOMContentLoaded', () => {
-            const platform = navigator.platform.toLowerCase();
-            const userAgent = navigator.userAgent.toLowerCase();
+            const platform = (navigator.platform || '').toLowerCase();
+            const userAgent = (navigator.userAgent || '').toLowerCase();
+            const maxTouchPoints = navigator.maxTouchPoints || 0;
             
             const btnText = document.getElementById('primary-download-text');
             const btnIcon = document.getElementById('primary-os-icon');
@@ -433,7 +474,13 @@
 
             let os = 'unknown';
 
-            if (platform.includes('win') || userAgent.includes('windows')) {
+            const isAndroid = userAgent.includes('android');
+            const isIOS = /iphone|ipad|ipod/.test(userAgent) || (platform.includes('mac') && maxTouchPoints > 1);
+            const isMobile = isAndroid || isIOS || /mobile|tablet/.test(userAgent);
+
+            if (isMobile) {
+                os = 'mobile';
+            } else if (platform.includes('win') || userAgent.includes('windows')) {
                 os = 'windows';
             } else if (platform.includes('mac') || userAgent.includes('mac')) {
                 os = 'macos';
@@ -456,6 +503,11 @@
                 btnIcon.setAttribute('data-lucide', 'terminal');
                 msg.textContent = 'Linux 版本待发布，请先使用网页版';
                 primaryBtn.onclick = () => { window.location.hash = '#desktop'; };
+            } else if (os === 'mobile') {
+                btnText.textContent = '打开网页版';
+                btnIcon.setAttribute('data-lucide', 'smartphone');
+                msg.textContent = '手机和平板请直接使用 Ycode Web 版';
+                primaryBtn.onclick = () => { window.open('http://8.136.153.82:3000/', '_blank', 'noopener'); };
             } else {
                 btnText.textContent = '前往下载中心';
                 msg.textContent = '未能检测出您的操作系统，请手动选择';

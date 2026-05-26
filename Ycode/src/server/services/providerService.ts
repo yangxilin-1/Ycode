@@ -381,13 +381,13 @@ export class ProviderService {
 
   async testProvider(
     id: string,
-    overrides?: { baseUrl?: string; modelId?: string; apiFormat?: ApiFormat },
+    overrides?: { baseUrl?: string; modelId?: string; apiFormat?: ApiFormat; baseUrlMode?: 'base' | 'endpoint' },
   ): Promise<ProviderTestResult> {
     const provider = await this.getProvider(id)
     const baseUrl = overrides?.baseUrl || provider.baseUrl
     const modelId = overrides?.modelId || provider.models.main
     const apiFormat = overrides?.apiFormat ?? provider.apiFormat ?? 'anthropic'
-    const baseUrlMode = provider.presetId === 'custom' ? 'endpoint' : 'base'
+    const baseUrlMode = overrides?.baseUrlMode ?? (provider.presetId === 'custom' ? 'endpoint' : 'base')
 
     if (!baseUrl || !provider.apiKey) {
       return { connectivity: { success: false, latencyMs: 0, error: 'Missing baseUrl or apiKey' } }
@@ -618,7 +618,13 @@ function resolveProviderRequestUrl(
   defaultPath: string,
   baseUrlMode: 'base' | 'endpoint' = 'base',
 ): string {
-  return baseUrlMode === 'endpoint'
+  if (baseUrlMode === 'endpoint') return baseUrl
+  return appendPathIfMissing(baseUrl, defaultPath)
+}
+
+function appendPathIfMissing(baseUrl: string, defaultPath: string): string {
+  const normalizedPath = defaultPath.replace(/^\/+/, '')
+  return baseUrl.replace(/\/+$/, '').endsWith(`/${normalizedPath}`)
     ? baseUrl
     : `${baseUrl}${defaultPath}`
 }

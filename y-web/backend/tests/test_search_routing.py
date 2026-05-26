@@ -78,6 +78,15 @@ def test_document_followup_reuses_document_mode_for_style_adjustment() -> None:
     assert result.must_search is False
 
 
+def test_word_document_request_enables_write_document_tool() -> None:
+    result = route_tools("帮我生成一份关于夏天的作文 word")
+
+    assert result.mode == ToolRouteMode.ALL
+    assert result.default_search is False
+    assert result.must_search is False
+    assert "write_document" in "".join(result.hints)
+
+
 def test_unrelated_new_topic_after_document_generation_keeps_normal_routing() -> None:
     result = route_tools(
         "今天天气怎么样",
@@ -95,7 +104,16 @@ def test_general_external_fact_defaults_to_search_without_prefetch() -> None:
     result = route_tools("介绍一下特斯拉 FSD 的核心能力")
 
     assert result.mode == ToolRouteMode.ALL
-    assert result.default_search is True
+    assert result.default_search is False
+    assert result.must_search is False
+    assert result.prefetch == []
+
+
+def test_default_question_keeps_tools_available_without_forcing_search() -> None:
+    result = route_tools("帮我讲一下产品定位怎么写")
+
+    assert result.mode == ToolRouteMode.ALL
+    assert result.default_search is False
     assert result.must_search is False
     assert result.prefetch == []
 
@@ -111,6 +129,19 @@ def test_query_engine_prompt_emphasizes_default_search_but_allows_context_except
 
     assert "默认应先搜索再回答" in prompt
     assert "现有对话上下文" in prompt
+
+
+def test_query_engine_prompt_tells_model_to_use_document_tool_for_docx() -> None:
+    prompt = QueryEngine._tool_guidance_prompt(  # type: ignore[attr-defined]
+        [],
+        default_search=False,
+        must_search=False,
+        hints=["用户要求生成可下载 Word/docx/正式文档；必须调用 write_document。"],
+        force_weather_tool=False,
+    )
+
+    assert "write_document" in prompt
+    assert "Word" in prompt or "docx" in prompt
 
 
 def test_query_engine_history_snapshot_keeps_display_payload() -> None:

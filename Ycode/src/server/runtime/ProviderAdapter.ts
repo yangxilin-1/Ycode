@@ -344,7 +344,13 @@ function resolveProviderRequestUrl(
   defaultPath: string,
   snapshot: RuntimeProviderSnapshot,
 ): string {
-  return snapshot.baseUrlMode === 'endpoint'
+  if (snapshot.baseUrlMode === 'endpoint') return baseUrl
+  return appendPathIfMissing(baseUrl, defaultPath)
+}
+
+function appendPathIfMissing(baseUrl: string, defaultPath: string): string {
+  const normalizedPath = defaultPath.replace(/^\/+/, '')
+  return baseUrl.replace(/\/+$/, '').endsWith(`/${normalizedPath}`)
     ? baseUrl
     : `${baseUrl}${defaultPath}`
 }

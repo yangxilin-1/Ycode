@@ -162,6 +162,134 @@ describe('ProviderAdapter', () => {
     expect(capturedUrl).toBe('https://example.invalid/custom/chat')
   })
 
+  test('appends messages path for saved anthropic provider base URL', async () => {
+    let capturedUrl = ''
+    globalThis.fetch = async (url) => {
+      capturedUrl = String(url)
+      const encoder = new TextEncoder()
+      return new Response(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(
+              encoder.encode('event: message_stop\ndata: {}\n\n'),
+            )
+            controller.close()
+          },
+        }),
+        { status: 200 },
+      )
+    }
+
+    const adapter = new ProviderAdapter({
+      providerService: {
+        async listProviders() {
+          return {
+            activeId: 'deepseek-provider',
+            providers: [{
+              id: 'deepseek-provider',
+              presetId: 'deepseek',
+              name: 'DeepSeek',
+              apiKey: 'sk-test',
+              baseUrl: 'https://api.deepseek.com/anthropic',
+              apiFormat: 'anthropic',
+              models: {
+                main: 'DeepSeek-V3.2',
+                haiku: 'DeepSeek-V3.2',
+                sonnet: 'DeepSeek-V3.2',
+                opus: 'DeepSeek-V3.2',
+              },
+            }],
+          }
+        },
+      } as any,
+      settingsService: {
+        async getUserSettings() {
+          return {}
+        },
+      } as any,
+      officialClaudeSettingsService: {
+        async getUserSettings() {
+          return {}
+        },
+      } as any,
+    })
+    const request: ChatModelRequest = {
+      model: 'placeholder',
+      messages: [{ role: 'user', content: 'hello' }],
+      max_tokens: 100,
+    }
+    const snapshot = await adapter.resolveSnapshot()
+
+    const stream = adapter.stream(request, snapshot, new AbortController().signal)
+    await stream.next()
+
+    expect(capturedUrl).toBe('https://api.deepseek.com/anthropic/v1/messages')
+  })
+
+  test('does not duplicate messages path for saved anthropic provider endpoint URL', async () => {
+    let capturedUrl = ''
+    globalThis.fetch = async (url) => {
+      capturedUrl = String(url)
+      const encoder = new TextEncoder()
+      return new Response(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(
+              encoder.encode('event: message_stop\ndata: {}\n\n'),
+            )
+            controller.close()
+          },
+        }),
+        { status: 200 },
+      )
+    }
+
+    const adapter = new ProviderAdapter({
+      providerService: {
+        async listProviders() {
+          return {
+            activeId: 'anthropic-provider',
+            providers: [{
+              id: 'anthropic-provider',
+              presetId: 'official',
+              name: 'Anthropic',
+              apiKey: 'sk-test',
+              baseUrl: 'https://api.anthropic.com/v1/messages',
+              apiFormat: 'anthropic',
+              models: {
+                main: 'claude-test',
+                haiku: 'claude-test',
+                sonnet: 'claude-test',
+                opus: 'claude-test',
+              },
+            }],
+          }
+        },
+      } as any,
+      settingsService: {
+        async getUserSettings() {
+          return {}
+        },
+      } as any,
+      officialClaudeSettingsService: {
+        async getUserSettings() {
+          return {}
+        },
+      } as any,
+    })
+    const request: ChatModelRequest = {
+      model: 'placeholder',
+      messages: [{ role: 'user', content: 'hello' }],
+      max_tokens: 100,
+    }
+    const snapshot = await adapter.resolveSnapshot()
+
+    const stream = adapter.stream(request, snapshot, new AbortController().signal)
+    await stream.next()
+
+    expect(capturedUrl).toBe('https://api.anthropic.com/v1/messages')
+  })
+
   test('appends the API path for non-custom base URL providers', async () => {
     let capturedUrl = ''
     globalThis.fetch = async (url) => {

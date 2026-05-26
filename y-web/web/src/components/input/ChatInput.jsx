@@ -118,11 +118,11 @@ export default function ChatInput() {
 
   return (
     <div style={{
-      padding: "0 20px 24px",
+      padding: "0 20px max(24px, env(safe-area-inset-bottom))",
       width: "100%",
       position: "relative",
       zIndex: 10,
-    }}>
+    }} className="chat-input-wrap">
       <div style={{ maxWidth: 740, margin: "0 auto" }}>
 
         {/* 附件预览 */}
@@ -194,7 +194,7 @@ export default function ChatInput() {
             ? "0 8px 32px rgba(99, 102, 241, 0.12), 0 0 0 3px rgba(99, 102, 241, 0.1)"
             : "0 8px 24px rgba(15, 23, 42, 0.06), 0 1px 3px rgba(15, 23, 42, 0.04)",
           transition: "all 0.25s cubic-bezier(0.16, 1, 0.3, 1)",
-        }}>
+        }} className="chat-input-box">
           {/* 附件按钮 */}
           <button
             onClick={() => fileRef.current?.click()}
@@ -231,6 +231,7 @@ export default function ChatInput() {
               minHeight: "24px",
               padding: "6px 0",
               fontFamily: "inherit",
+              overflowY: "auto",
             }}
           />
 

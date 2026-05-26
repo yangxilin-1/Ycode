@@ -26,7 +26,7 @@ export default function WelcomeScreen({ onSendMessage }) {
   ];
 
   return (
-    <div style={{
+    <div className="welcome-screen" style={{
       display: "flex",
       flexDirection: "column",
       alignItems: "center",
@@ -99,7 +99,7 @@ export default function WelcomeScreen({ onSendMessage }) {
           </h1>
 
           {/* 优雅的提示词布局 */}
-          <div style={{
+          <div className="welcome-suggestions" style={{
             display: "flex",
             flexWrap: "wrap",
             justifyContent: "center",
@@ -109,6 +109,7 @@ export default function WelcomeScreen({ onSendMessage }) {
             {suggestions.map((item, i) => (
               <div 
                 key={i}
+                className="welcome-suggestion"
                 style={{
                   display: "flex",
                   alignItems: "center",

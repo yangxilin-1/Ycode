@@ -68,19 +68,18 @@ export async function generateTitle(conversationText: string): Promise<string | 
     const model = provider.models.haiku || provider.models.main
     const baseUrl = provider.baseUrl.replace(/\/+$/, '')
     const apiFormat = provider.apiFormat ?? 'anthropic'
+    const baseUrlMode = provider.presetId === 'custom' ? 'endpoint' : 'base'
     const requestBody: AnthropicRequest = {
       model,
       max_tokens: 100,
       system: TITLE_SYSTEM_PROMPT,
       messages: [{ role: 'user', content: trimmed.slice(0, 2000) }],
     }
-    const url = provider.presetId === 'custom'
-      ? baseUrl
-      : apiFormat === 'openai_chat'
-        ? `${baseUrl}/v1/chat/completions`
-        : apiFormat === 'openai_responses'
-          ? `${baseUrl}/v1/responses`
-          : `${baseUrl}/v1/messages`
+    const url = apiFormat === 'openai_chat'
+      ? resolveProviderRequestUrl(baseUrl, '/v1/chat/completions', baseUrlMode)
+      : apiFormat === 'openai_responses'
+        ? resolveProviderRequestUrl(baseUrl, '/v1/responses', baseUrlMode)
+        : resolveProviderRequestUrl(baseUrl, '/v1/messages', baseUrlMode)
     const headers = apiFormat === 'anthropic'
       ? {
           'Content-Type': 'application/json',
@@ -134,4 +133,20 @@ export async function generateTitle(conversationText: string): Promise<string | 
  */
 export async function saveAiTitle(sessionId: string, title: string): Promise<void> {
   await sessionService.appendAiTitle(sessionId, title)
+}
+
+function resolveProviderRequestUrl(
+  baseUrl: string,
+  defaultPath: string,
+  baseUrlMode: 'base' | 'endpoint',
+): string {
+  if (baseUrlMode === 'endpoint') return baseUrl
+  return appendPathIfMissing(baseUrl, defaultPath)
+}
+
+function appendPathIfMissing(baseUrl: string, defaultPath: string): string {
+  const normalizedPath = defaultPath.replace(/^\/+/, '')
+  return baseUrl.replace(/\/+$/, '').endsWith(`/${normalizedPath}`)
+    ? baseUrl
+    : `${baseUrl}${defaultPath}`
 }

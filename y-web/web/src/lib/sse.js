@@ -16,7 +16,8 @@ import { apiUrl } from "./api";
 // ── 地理定位配置 ──
 const LOCATION_WAIT_TIMEOUT_MS = 1200;
 const GEOLOCATION_TIMEOUT_MS = 2500;
-const WEATHER_LOCATION_WAIT_TIMEOUT_MS = GEOLOCATION_TIMEOUT_MS + 300;
+const WEATHER_GEOLOCATION_TIMEOUT_MS = 12000;
+const WEATHER_LOCATION_WAIT_TIMEOUT_MS = WEATHER_GEOLOCATION_TIMEOUT_MS + 500;
 const GEOLOCATION_MAX_AGE_MS = 5 * 60 * 1000;
 const GEOLOCATION_STORAGE_KEY = "mode_b.browser_geolocation";
 const GEOLOCATION_STORAGE_TTL_MS = 24 * 60 * 60 * 1000;
@@ -157,7 +158,7 @@ function hydrateCachedGeoContext() {
   return stored;
 }
 
-function requestPreciseLocation() {
+function requestPreciseLocation({ timeoutMs = GEOLOCATION_TIMEOUT_MS } = {}) {
   if (typeof window === "undefined")
     return Promise.resolve(
       buildLocationFailureContext("error", "window unavailable")
@@ -204,19 +205,19 @@ function requestPreciseLocation() {
       },
       {
         enableHighAccuracy: false,
-        timeout: GEOLOCATION_TIMEOUT_MS,
+        timeout: timeoutMs,
         maximumAge: GEOLOCATION_MAX_AGE_MS,
       }
     );
   });
 }
 
-function ensureGeoContext({ preferStored = true } = {}) {
+function ensureGeoContext({ preferStored = true, timeoutMs = GEOLOCATION_TIMEOUT_MS } = {}) {
   const stored = hydrateCachedGeoContext();
   if (preferStored && stored) return Promise.resolve(stored);
   if (geoContextPromise) return geoContextPromise;
 
-  geoContextPromise = requestPreciseLocation()
+  geoContextPromise = requestPreciseLocation({ timeoutMs })
     .then((resolved) => {
       if (isResolvedGeoContext(resolved))
         return persistGeoContext(resolved) || resolved;
@@ -242,7 +243,11 @@ async function getClientContext(content) {
   const baseContext = getBaseClientContext();
   if (!shouldResolvePreciseLocation(content)) return baseContext;
 
-  const pendingGeo = ensureGeoContext();
+  const isWeather = isWeatherQuery(content);
+  const pendingGeo = ensureGeoContext({
+    preferStored: !isWeather,
+    timeoutMs: isWeather ? WEATHER_GEOLOCATION_TIMEOUT_MS : GEOLOCATION_TIMEOUT_MS,
+  });
   const resolvedGeo = await Promise.race([
     pendingGeo,
     new Promise((resolve) =>
@@ -266,14 +271,16 @@ async function getClientContext(content) {
 // ── 公开 API ──
 
 /**
- * 预热浏览器定位（页面加载时调用）
+ * 页面加载时主动请求浏览器定位，天气查询会复用这份经纬度。
  */
-export function warmupStoredLocation() {
-  const stored = hydrateCachedGeoContext();
-  if (stored) return Promise.resolve(stored);
-  return ensureGeoContext({ preferStored: true }).catch(() =>
+export function warmupBrowserLocation({ forceRefresh = true } = {}) {
+  return ensureGeoContext({ preferStored: !forceRefresh, timeoutMs: WEATHER_GEOLOCATION_TIMEOUT_MS }).catch(() =>
     buildLocationFailureContext("error", "browser geolocation warmup failed")
   );
+}
+
+export function warmupStoredLocation() {
+  return warmupBrowserLocation({ forceRefresh: false });
 }
 
 /**

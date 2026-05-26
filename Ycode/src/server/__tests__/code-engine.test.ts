@@ -180,6 +180,114 @@ describe('CodeEngine', () => {
     ])
   })
 
+  test('preserves assistant thinking blocks across code tool turns', async () => {
+    const workDir = path.join(tmpDir, 'thinking-project')
+    await fs.mkdir(workDir, { recursive: true })
+    const { sessionId } = await sessionService.createSession(workDir, 'code')
+
+    const requests: ChatModelRequest[] = []
+    const snapshot: RuntimeProviderSnapshot = {
+      providerId: 'deepseek',
+      providerName: 'DeepSeek',
+      apiFormat: 'anthropic',
+      baseUrl: 'https://api.deepseek.com/anthropic',
+      model: 'DeepSeek-V3.2',
+      auth: { type: 'api-key', value: 'sk-test' },
+      createdAt: new Date().toISOString(),
+    }
+    const providerAdapter = {
+      async resolveSnapshot() {
+        return snapshot
+      },
+      async *stream(request: ChatModelRequest) {
+        requests.push(request)
+        if (requests.length === 1) {
+          yield {
+            event: 'content_block_start',
+            data: { index: 0, content_block: { type: 'thinking', thinking: '' } },
+          }
+          yield {
+            event: 'content_block_delta',
+            data: { index: 0, delta: { type: 'thinking_delta', thinking: 'Need to read the file.' } },
+          }
+          yield { event: 'content_block_stop', data: { index: 0 } }
+          yield {
+            event: 'content_block_start',
+            data: {
+              index: 1,
+              content_block: { type: 'tool_use', id: 'toolu_read_1', name: 'read_file', input: {} },
+            },
+          }
+          yield {
+            event: 'content_block_delta',
+            data: { index: 1, delta: { type: 'input_json_delta', partial_json: '{"file_path":"README.md"}' } },
+          }
+          yield { event: 'content_block_stop', data: { index: 1 } }
+          yield { event: 'message_stop', data: {} }
+          return
+        }
+
+        yield { event: 'content_block_start', data: { index: 0, content_block: { type: 'text', text: '' } } }
+        yield {
+          event: 'content_block_delta',
+          data: { index: 0, delta: { type: 'text_delta', text: 'Done.' } },
+        }
+        yield { event: 'content_block_stop', data: { index: 0 } }
+        yield { event: 'message_stop', data: {} }
+      },
+    }
+
+    const toolRuntime = {
+      async prepare() {},
+      getDefinitions() {
+        return [{
+          name: 'read_file',
+          description: 'Read file',
+          risk: 'read',
+          input_schema: {
+            type: 'object',
+            required: ['file_path'],
+            properties: { file_path: { type: 'string' } },
+          },
+        }]
+      },
+      getRisk() {
+        return 'read'
+      },
+      async execute() {
+        return { content: '# README' }
+      },
+    }
+    const engine = new CodeEngine({
+      providerAdapter: providerAdapter as any,
+      sessionStore: sessionService as any,
+      toolRuntime: toolRuntime as any,
+    })
+
+    for await (const _event of engine.sendMessage({
+      sessionId,
+      content: 'Read README',
+      signal: new AbortController().signal,
+      settings: { mode: 'code' },
+    })) {
+      // drain
+    }
+
+    expect(requests).toHaveLength(2)
+    expect(requests[1]!.messages.at(-2)).toMatchObject({
+      role: 'assistant',
+      content: [
+        { type: 'thinking', thinking: 'Need to read the file.' },
+        {
+          type: 'tool_use',
+          id: 'toolu_read_1',
+          name: 'read_file',
+          input: { file_path: 'README.md' },
+        },
+      ],
+    })
+  })
+
   test('normalizes Claude Code Write tool calls before execution', async () => {
     const workDir = path.join(tmpDir, 'write-project')
     await fs.mkdir(workDir, { recursive: true })
